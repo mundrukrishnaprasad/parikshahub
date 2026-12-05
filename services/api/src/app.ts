@@ -194,12 +194,24 @@ export function createGatewayApp(context: GatewayContext): express.Express {
       if (!token) {
         throw new HttpError(400, "token_required", "token query parameter is required");
       }
-      const result = await internalJson<Record<string, unknown>>(
-        env.EXAM_URL,
-        `/admitcards/verify?token=${encodeURIComponent(token)}`,
-        { method: "GET" }
+      const upstream = await fetch(
+        `${env.EXAM_URL}/admitcards/verify?token=${encodeURIComponent(token)}`,
+        {
+          method: "GET",
+          headers: {
+            "x-internal-token": env.INTERNAL_TOKEN,
+            "x-correlation-id": correlationIdOf(request)
+          },
+          signal: AbortSignal.timeout(15_000)
+        }
       );
-      response.json(result);
+      const text = await upstream.text();
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      if (upstream.status === 404 || upstream.ok) {
+        response.status(upstream.status).json(body);
+        return;
+      }
+      throw new Error(`GET ${env.EXAM_URL}/admitcards/verify failed (${upstream.status}): ${text}`);
     })
   );
 

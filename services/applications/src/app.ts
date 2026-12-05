@@ -400,19 +400,22 @@ export function createApplicationsApp(context: ApplicationsContext): express.Exp
     asyncHandler(async (request, response) => {
       const actor = actorOf(request);
       const body = ApplicationSchema.parse(request.body);
-      const existing = await context.prisma.application.findFirst({
-        where: { OR: [{ id: actor.sub }, { applicantId: actor.sub }] }
-      });
-      if (existing) {
-        throw new HttpError(409, "application_exists", "An application already exists");
+      if (actor.role === "candidate") {
+        const existing = await context.prisma.application.findFirst({
+          where: { OR: [{ id: actor.sub }, { applicantId: actor.sub }] }
+        });
+        if (existing) {
+          throw new HttpError(409, "application_exists", "An application already exists");
+        }
       }
       const now = await context.clock.now();
       const id = actor.role === "candidate" ? actor.sub : `app_${randomUUID().slice(0, 8)}`;
+      const applicantId = actor.role === "candidate" ? actor.sub : id;
       const application = await context.prisma.$transaction(async (tx) => {
         const created = await tx.application.create({
           data: {
             id,
-            applicantId: actor.sub,
+            applicantId,
             name: body.name,
             dateOfBirth: new Date(body.dateOfBirth),
             phone: body.phone,
@@ -432,7 +435,7 @@ export function createApplicationsApp(context: ApplicationsContext): express.Exp
           occurredAt: now,
           payload: {
             applicationId: id,
-            applicantId: actor.sub,
+            applicantId,
             submittedAt: now,
             districtPreferences: body.districtPreferences,
             accessibility: body.accessibility

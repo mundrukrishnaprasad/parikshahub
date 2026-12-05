@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T05:29:05.793Z",
+  "generatedAt": "2026-12-05T08:25:38.656Z",
   "mode": "all",
   "passed": 30,
   "failed": 0,
@@ -9,7 +9,7 @@
       "name": "Payment timeout, duplicate success callback and late callback",
       "mode": "memory",
       "ok": true,
-      "durationMs": 3,
+      "durationMs": 2,
       "checks": [
         {
           "name": "first callback accepted",
@@ -58,7 +58,7 @@
       "name": "Live payment callbacks, duplicate objection payments and refund replay",
       "mode": "http",
       "ok": true,
-      "durationMs": 1731,
+      "durationMs": 865,
       "checks": [
         {
           "name": "first success is accepted",
@@ -95,7 +95,7 @@
         {
           "name": "an upheld objection creates a refund",
           "ok": true,
-          "detail": "ref_obj_42c1dc48-e89d-4305-8a4f-e40cba6b3883"
+          "detail": "ref_obj_ed3a4b7c-def9-4be4-a3dd-cf5fb3c2e3de"
         },
         {
           "name": "resolving again does not refund again",
@@ -128,7 +128,7 @@
       "name": "Allocation of 6,000 candidates is capacity-safe and deterministic",
       "mode": "memory",
       "ok": true,
-      "durationMs": 168,
+      "durationMs": 370,
       "checks": [
         {
           "name": "allocation invariants hold",
@@ -162,12 +162,12 @@
       "name": "Live allocation is deterministic, capacity-safe and preference-safe",
       "mode": "http",
       "ok": true,
-      "durationMs": 521,
+      "durationMs": 419,
       "checks": [
         {
           "name": "at least one candidate is allocated",
           "ok": true,
-          "detail": "154"
+          "detail": "188"
         },
         {
           "name": "both runs allocate the same count",
@@ -204,7 +204,7 @@
       "name": "Centre cancellation moves only its candidates and invalidates old cards",
       "mode": "memory",
       "ok": true,
-      "durationMs": 273,
+      "durationMs": 1703,
       "checks": [
         {
           "name": "affected candidates exist",
@@ -245,7 +245,7 @@
       "name": "Admit card generation resumes after a killed worker without gaps",
       "mode": "memory",
       "ok": true,
-      "durationMs": 57,
+      "durationMs": 91,
       "checks": [
         {
           "name": "worker was killed",
@@ -282,7 +282,7 @@
       "name": "Live bulk admit-card queue completes, versions and invalidates old cards",
       "mode": "http",
       "ok": true,
-      "durationMs": 3668,
+      "durationMs": 1701,
       "checks": [
         {
           "name": "the seed has usable admit cards",
@@ -408,7 +408,7 @@
       "name": "Photo update regenerates one card ahead of bulk work",
       "mode": "memory",
       "ok": true,
-      "durationMs": 9,
+      "durationMs": 5,
       "checks": [
         {
           "name": "photo update has urgent priority",
@@ -445,7 +445,7 @@
       "name": "Live photo update regenerates the card and invalidates the old QR",
       "mode": "http",
       "ok": true,
-      "durationMs": 966,
+      "durationMs": 667,
       "checks": [
         {
           "name": "the candidate already has a card",
@@ -454,12 +454,12 @@
         {
           "name": "the photo version increments",
           "ok": true,
-          "detail": "3"
+          "detail": "5"
         },
         {
           "name": "the card carries the new photo version",
           "ok": true,
-          "detail": "3/3"
+          "detail": "5/5"
         },
         {
           "name": "the new card verifies",
@@ -476,7 +476,7 @@
       "name": "Thousands of status reads during generation stay consistent",
       "mode": "memory",
       "ok": true,
-      "durationMs": 16,
+      "durationMs": 32,
       "checks": [
         {
           "name": "ready and queued reads both occurred",
@@ -497,7 +497,7 @@
       "name": "Live status reads stay coherent across repeated and concurrent calls",
       "mode": "http",
       "ok": true,
-      "durationMs": 19554,
+      "durationMs": 16703,
       "checks": [
         {
           "name": "no status request failed",
@@ -588,7 +588,7 @@
       "name": "Live upload resumes after a partial chunk and replays idempotently",
       "mode": "http",
       "ok": true,
-      "durationMs": 282,
+      "durationMs": 436,
       "checks": [
         {
           "name": "the first chunk is accepted",
@@ -637,7 +637,7 @@
       "name": "3,000 unreadable sheets are reviewed while the rest scores",
       "mode": "memory",
       "ok": true,
-      "durationMs": 645,
+      "durationMs": 1144,
       "checks": [
         {
           "name": "everything was ingested",
@@ -662,7 +662,7 @@
       "name": "Live corrupt ingest is isolated and manual review restores the sheet",
       "mode": "http",
       "ok": true,
-      "durationMs": 278,
+      "durationMs": 377,
       "checks": [
         {
           "name": "the batch is complete",
@@ -699,7 +699,7 @@
       "name": "12,000 objections are paid once and upheld refunds happen once",
       "mode": "memory",
       "ok": true,
-      "durationMs": 32277,
+      "durationMs": 35557,
       "checks": [
         {
           "name": "all objections were accepted",
@@ -728,7 +728,7 @@
       "name": "Revised key changes four questions, rescores and explains marks",
       "mode": "memory",
       "ok": true,
-      "durationMs": 101,
+      "durationMs": 59,
       "checks": [
         {
           "name": "all sheets were rescored",
@@ -771,7 +771,7 @@
       "name": "Live key revision rescores every sheet and changes marks consistently",
       "mode": "http",
       "ok": true,
-      "durationMs": 1002,
+      "durationMs": 1017,
       "checks": [
         {
           "name": "the key starts at version 1",
@@ -817,7 +817,7 @@
       "name": "A scoring worker crash mid-rescore resumes without duplicates",
       "mode": "memory",
       "ok": true,
-      "durationMs": 125,
+      "durationMs": 87,
       "checks": [
         {
           "name": "partial run produced 900 scores",
@@ -842,7 +842,7 @@
       "name": "Results go live at the announced minute for every reader",
       "mode": "memory",
       "ok": true,
-      "durationMs": 5,
+      "durationMs": 3,
       "checks": [
         {
           "name": "publication before the announced minute is refused",
@@ -871,7 +871,7 @@
       "name": "Live results are hidden before the announced minute and visible exactly at it",
       "mode": "http",
       "ok": true,
-      "durationMs": 331,
+      "durationMs": 295,
       "checks": [
         {
           "name": "a result revision exists",
@@ -912,7 +912,7 @@
       "name": "9,000 SMS at 100/s with 2% drops reach everyone exactly once",
       "mode": "memory",
       "ok": true,
-      "durationMs": 1085,
+      "durationMs": 615,
       "checks": [
         {
           "name": "SMS campaign respects 100 messages per second",
@@ -951,7 +951,7 @@
       "name": "Live SMS drop falls back to WhatsApp and every candidate is reached",
       "mode": "http",
       "ok": true,
-      "durationMs": 5989,
+      "durationMs": 1984,
       "checks": [
         {
           "name": "the campaign reaches every recipient",
@@ -986,7 +986,7 @@
       "name": "Corrected normalisation publishes a revision and retries a down department",
       "mode": "memory",
       "ok": true,
-      "durationMs": 26,
+      "durationMs": 27,
       "checks": [
         {
           "name": "revision number is 2",
@@ -1021,7 +1021,7 @@
       "name": "Late attendance flags an uploaded sheet as absent instead of scoring it",
       "mode": "memory",
       "ok": true,
-      "durationMs": 4,
+      "durationMs": 1,
       "checks": [
         {
           "name": "absent candidate's sheet is flagged",
@@ -1046,7 +1046,7 @@
       "name": "Live late attendance flags an already-scored sheet and restores it",
       "mode": "http",
       "ok": true,
-      "durationMs": 1640,
+      "durationMs": 1704,
       "checks": [
         {
           "name": "a shift-1 allocation exists",
@@ -1075,7 +1075,7 @@
       "name": "A corrupt sheet enters review without blocking the batch",
       "mode": "memory",
       "ok": true,
-      "durationMs": 2,
+      "durationMs": 0,
       "checks": [
         {
           "name": "one checksum-corrupt sheet",
@@ -1100,7 +1100,7 @@
       "name": "Live corrupt sheet enters review while the rest of the batch stays usable",
       "mode": "http",
       "ok": true,
-      "durationMs": 881,
+      "durationMs": 615,
       "checks": [
         {
           "name": "the batch completes despite corruption",
@@ -1174,7 +1174,7 @@
       "name": "The merit list rebuilds from history and matches exactly",
       "mode": "memory",
       "ok": true,
-      "durationMs": 31,
+      "durationMs": 8,
       "checks": [
         {
           "name": "rebuilt rows count",
