@@ -13,6 +13,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Table, type TableColumn } from "@astryxdesign/core/Table";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ApiError,
@@ -1090,12 +1091,16 @@ function AdminPanel() {
   const audit = useResource(() => api<AuditPage>("/admin/audit?pageSize=10"));
   const [clockBusy, setClockBusy] = useState(false);
   const [clockError, setClockError] = useState<string | null>(null);
+  const [clockTime, setClockTime] = useState("2026-12-24T10:00:30Z");
 
-  async function clockAction(path: string): Promise<void> {
+  async function clockAction(path: string, body?: unknown): Promise<void> {
     setClockBusy(true);
     setClockError(null);
     try {
-      await api(path, { method: "POST" });
+      await api(path, {
+        method: "POST",
+        ...(body !== undefined ? { body } : {})
+      });
       clock.reload();
       stats.reload();
     } catch (error) {
@@ -1167,24 +1172,47 @@ function AdminPanel() {
             <Heading level={3}>Simulated clock</Heading>
             <AsyncBody resource={clock} loadingLabel="Reading the shared clock">
               {(data) => (
-                <Stack direction="horizontal" gap={3} align="center" wrap="wrap">
-                  <Text weight="medium">{formatDateTime(data.currentTime)}</Text>
-                  <Button
-                    label="Advance one minute"
-                    variant="secondary"
-                    isLoading={clockBusy}
-                    onClick={() => {
-                      void clockAction("/admin/clock/advance").catch(() => undefined);
-                    }}
+                <Stack gap={3}>
+                  <Stack direction="horizontal" gap={3} align="center" wrap="wrap">
+                    <Text weight="medium">{formatDateTime(data.currentTime)}</Text>
+                    <Button
+                      label="Advance one minute"
+                      variant="secondary"
+                      isLoading={clockBusy}
+                      onClick={() => {
+                        void clockAction("/admin/clock/advance", { milliseconds: 60_000 }).catch(
+                          () => undefined
+                        );
+                      }}
+                    />
+                    <Button
+                      label="Reset clock"
+                      variant="secondary"
+                      isLoading={clockBusy}
+                      onClick={() => {
+                        void clockAction("/admin/clock/reset").catch(() => undefined);
+                      }}
+                    />
+                  </Stack>
+                  <TextInput
+                    label="New clock time"
+                    value={clockTime}
+                    onChange={setClockTime}
+                    placeholder="2026-12-24T10:00:30Z"
+                    description="ISO 8601 timestamp. The seeded result is announced at 2026-12-24T10:00:00Z."
                   />
-                  <Button
-                    label="Reset clock"
-                    variant="secondary"
-                    isLoading={clockBusy}
-                    onClick={() => {
-                      void clockAction("/admin/clock/reset").catch(() => undefined);
-                    }}
-                  />
+                  <Stack direction="horizontal" gap={3} align="center" wrap="wrap">
+                    <Button
+                      label="Set clock"
+                      variant="primary"
+                      isLoading={clockBusy}
+                      onClick={() => {
+                        void clockAction("/admin/clock", { time: clockTime }).catch(
+                          () => undefined
+                        );
+                      }}
+                    />
+                  </Stack>
                 </Stack>
               )}
             </AsyncBody>
@@ -1198,8 +1226,9 @@ function AdminPanel() {
               />
             ) : null}
             <Text type="supporting" color="secondary">
-              Advance uses one minute; reset returns to the seed default. The clock is
-              shared by every service and by the scenario runner.
+              Advance adds one minute. Set accepts any ISO 8601 timestamp. Reset returns
+              to the seed default. The clock is shared by every service and by the
+              scenario runner.
             </Text>
           </Stack>
 

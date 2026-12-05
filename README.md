@@ -78,7 +78,9 @@ Demo data includes 120 applications (`app_0001` to `app_0120`), six centres in
 three districts, three shifts, 90 scored sheets and a result revision announced
 at `2026-12-24T10:00:00Z`. The simulated clock starts at
 `2026-12-05T09:00:00Z`, so the public result is hidden until an administrator
-advances the clock or uses the load test.
+sets the clock. Sign in as `admin@parikshahub.local`, open Platform operations,
+and set the clock to `2026-12-24T10:00:30Z`; the public lookup for `app_0001`
+with date of birth `1991-02-02` then returns the published revision.
 
 ### Public result lookup
 
