@@ -73,7 +73,23 @@ attached session, which stops every container even with a restart policy. Keep a
 terminal open in the distro (`wsl -d Ubuntu -- sleep infinity`) or set a longer
 `vmIdleTimeout` in `.wslconfig`. This is a WSL behaviour, not a platform crash.
 
-### 1.2 Production mapping
+### 1.2 Public review deployment
+
+The submission URL is <https://parikshahub.kp489292.workers.dev>. It is a
+Cloudflare Worker reverse proxy in `deploy/cloudflare` that forwards every
+request to a `cloudflared` quick tunnel pointing at the web container on port
+8080. The Worker preserves methods, bodies, bearer tokens and binary responses,
+so the public URL exercises the same nginx, gateway, services and data as the
+local URL.
+
+The Worker gives the submission a stable hostname. It does not make the stack
+always-on: the origin is the review machine, and a quick tunnel receives a new
+hostname when `cloudflared` restarts. To move the origin, update `ORIGIN` in
+`deploy/cloudflare/wrangler.toml` and redeploy the Worker. A persistent
+deployment requires a VM or container host because Workers and Pages cannot run
+PostgreSQL, RabbitMQ, Redis or the seven Node.js processes.
+
+### 1.3 Production mapping
 
 The local topology maps to managed services without changing the application
 contracts:

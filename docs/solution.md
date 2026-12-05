@@ -432,9 +432,14 @@ a day.
 
 These are the gaps a reviewer should know before probing the system.
 
-1. **Public deployment and video are not produced here.** The repository runs at
-   `http://127.0.0.1:8080`. The public URL and walkthrough video are external
-   submission artefacts and must be added before submitting.
+1. **The public review URL is a proxy, not an always-on host.** The Docker stack
+   runs on the review machine at `http://127.0.0.1:8080`, and a Cloudflare Worker
+   provides the stable HTTPS front door at
+   `https://parikshahub.kp489292.workers.dev`. The URL is online only while the
+   stack, the WSL keep-alive and the tunnel are running. A persistent deployment
+   needs a VM or container host; Workers and Pages cannot run PostgreSQL,
+   RabbitMQ, Redis or the Node services. The walkthrough video is still an
+   external submission artefact.
 2. **One PostgreSQL instance, logical ownership.** Services do not write each
    other's tables, but scoring and read models join shared tables. Production
    would split schemas or databases and enforce grants. The assessment optimises

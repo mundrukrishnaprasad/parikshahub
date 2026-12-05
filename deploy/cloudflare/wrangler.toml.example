@@ -1,0 +1,8 @@
+name = "parikshahub"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Copy this file to wrangler.toml and set the tunnel origin.
+[vars]
+ORIGIN = "https://your-tunnel.trycloudflare.com"
