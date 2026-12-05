@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "description": "ParikshaHub exam lifecycle platform",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mundrukrishnaprasad/parikshahub.git"
+  },
+  "homepage": "https://github.com/mundrukrishnaprasad/parikshahub#readme",
+  "bugs": {
+    "url": "https://github.com/mundrukrishnaprasad/parikshahub/issues"
+  },
   "engines": {
     "node": ">=22.0.0",
     "npm": ">=10.0.0"
