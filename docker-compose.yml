@@ -1,0 +1,331 @@
+name: parikshahub
+
+# Development-only credentials. Do not reuse them outside local development.
+x-app-environment: &app-environment
+  NODE_ENV: production
+  BUS_MODE: rabbitmq
+  DATABASE_URL: postgresql://pariksha:pariksha@postgres:5432/parikshahub?schema=public
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://s3mock:9090
+  S3_BUCKET: parikshahub
+  S3_ACCESS_KEY: foo
+  S3_SECRET_KEY: bar
+  S3_REGION: us-east-1
+  S3_FORCE_PATH_STYLE: "true"
+  AUTH_SECRET: dev-auth-secret-change-me
+  INTERNAL_TOKEN: dev-internal-token
+  ADMIT_CARD_SECRET: dev-admit-card-secret
+  DEMO_PASSWORD: pariksha123
+  API_PORT: "4000"
+  APPLICATIONS_PORT: "4101"
+  EXAM_PORT: "4102"
+  SCORING_PORT: "4103"
+  NOTIFICATIONS_PORT: "4104"
+  SIMULATOR_PORT: "4200"
+  WORKER_PORT: "4300"
+  PUBLIC_BASE_URL: http://127.0.0.1:8080
+  WEB_ORIGIN: http://127.0.0.1:8080
+  APPLICATIONS_URL: http://applications:4101
+  EXAM_URL: http://exam:4102
+  SCORING_URL: http://scoring:4103
+  NOTIFICATIONS_URL: http://notifications:4104
+  SIMULATOR_URL: http://simulators:4200
+  OUTBOX_INTERVAL_MS: "500"
+  WORKER_KINDS: admitcard,notification,department,allocation,scoring,scan
+
+x-app-base: &app-base
+  build:
+    context: .
+    target: runtime
+  image: parikshahub-app:local
+  environment: *app-environment
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+    s3mock:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: parikshahub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pariksha
+      POSTGRES_PASSWORD: pariksha
+      POSTGRES_DB: parikshahub
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pariksha -d parikshahub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: parikshahub-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: parikshahub-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: pariksha
+      RABBITMQ_DEFAULT_PASS: pariksha
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  s3mock:
+    image: adobe/s3mock:latest
+    container_name: parikshahub-s3mock
+    restart: unless-stopped
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: parikshahub
+      COM_ADOBE_TESTING_S3MOCK_STORE_REGION: us-east-1
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3mockroot
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+    ports:
+      - "9090:9090"
+      - "9191:9191"
+    volumes:
+      - s3mock-data:/s3mockroot
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/favicon.ico"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Applies migrations and, in this local assessment stack, seeds the demo data.
+  migrate:
+    build:
+      context: .
+      target: runtime
+    image: parikshahub-app:local
+    container_name: parikshahub-migrate
+    environment:
+      <<: *app-environment
+      SEED_ON_START: "true"
+    command:
+      - sh
+      - -c
+      - |
+        npm run db:deploy
+        if [ "$$SEED_ON_START" = "true" ]; then npm run db:seed; fi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app-base
+    container_name: parikshahub-api
+    command: ["node", "services/api/dist/index.js"]
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  applications:
+    <<: *app-base
+    container_name: parikshahub-applications
+    command: ["node", "services/applications/dist/index.js"]
+    ports:
+      - "4101:4101"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4101/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  exam:
+    <<: *app-base
+    container_name: parikshahub-exam
+    command: ["node", "services/exam/dist/index.js"]
+    ports:
+      - "4102:4102"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4102/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  scoring:
+    <<: *app-base
+    container_name: parikshahub-scoring
+    command: ["node", "services/scoring/dist/index.js"]
+    ports:
+      - "4103:4103"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4103/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  notifications:
+    <<: *app-base
+    container_name: parikshahub-notifications
+    command: ["node", "services/notifications/dist/index.js"]
+    ports:
+      - "4104:4104"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4104/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Deliberately no container_name: this service is scaled with
+  # `docker compose up -d --scale worker=N`. RabbitMQ distributes jobs across
+  # competing consumers, so every replica shares the same durable queues.
+  worker:
+    <<: *app-base
+    command: ["node", "services/worker/dist/index.js"]
+    ports:
+      - "4300:4300"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4300/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  simulators:
+    <<: *app-base
+    container_name: parikshahub-simulators
+    command: ["node", "services/simulators/dist/index.js"]
+    ports:
+      - "4200:4200"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4200/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      target: web
+    image: parikshahub-web:local
+    container_name: parikshahub-web
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Tooling containers. They use the same runtime image and the same compose
+  # network as the platform, so a reviewer with only Docker can run every
+  # deliverable without installing Node.js.
+  # -------------------------------------------------------------------------
+  test:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: runtime
+    image: parikshahub-app:local
+    environment:
+      NODE_ENV: test
+    command: ["npm", "test"]
+
+  scenario:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: runtime
+    image: parikshahub-app:local
+    environment:
+      NODE_ENV: production
+      SCENARIO_GATEWAY_URL: http://api:4000
+      APPLICATIONS_URL: http://applications:4101
+      SIMULATOR_URL: http://simulators:4200
+      INTERNAL_TOKEN: dev-internal-token
+      DEMO_PASSWORD: pariksha123
+    command: ["node", "tools/scenario-runner/dist/index.js", "--mode=http"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+      applications:
+        condition: service_healthy
+      exam:
+        condition: service_healthy
+      scoring:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      simulators:
+        condition: service_healthy
+      worker:
+        condition: service_started
+
+  loadtest:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: runtime
+    image: parikshahub-app:local
+    environment:
+      NODE_ENV: production
+      DEMO_PASSWORD: pariksha123
+    command:
+      [
+        "node",
+        "tools/loadtest/dist/index.js",
+        "--base=http://api:4000",
+        "--concurrency=20",
+        "--duration=10"
+      ]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_started
+
+volumes:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+  s3mock-data:

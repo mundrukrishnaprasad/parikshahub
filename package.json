@@ -1,0 +1,49 @@
+{
+  "name": "parikshahub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ParikshaHub exam lifecycle platform",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*",
+    "tools/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n web,api,app,exam,score,notify,worker,sim -c green,blue,cyan,yellow,magenta,white,gray,red \"npm:dev:web\" \"npm:dev:api\" \"npm:dev:applications\" \"npm:dev:exam\" \"npm:dev:scoring\" \"npm:dev:notifications\" \"npm:dev:worker\" \"npm:dev:simulators\"",
+    "dev:api": "npm run dev -w @parikshahub/api",
+    "dev:web": "npm run dev -w @parikshahub/web",
+    "dev:services": "concurrently -k -n api,app,exam,score,notify,worker,sim -c blue,green,yellow,magenta,cyan,white,red \"npm:dev:api\" \"npm:dev:applications\" \"npm:dev:exam\" \"npm:dev:scoring\" \"npm:dev:notifications\" \"npm:dev:worker\" \"npm:dev:simulators\"",
+    "dev:applications": "npm run dev -w @parikshahub/applications",
+    "dev:exam": "npm run dev -w @parikshahub/exam",
+    "dev:scoring": "npm run dev -w @parikshahub/scoring",
+    "dev:notifications": "npm run dev -w @parikshahub/notifications",
+    "dev:worker": "npm run dev -w @parikshahub/worker",
+    "dev:simulators": "npm run dev -w @parikshahub/simulators",
+    "build": "npm run build -w @parikshahub/shared && npm run build -w @parikshahub/domain && npm run build -w @parikshahub/db && npm run build -w @parikshahub/bus && npm run build -w @parikshahub/platform && npm run build -w @parikshahub/api && npm run build -w @parikshahub/applications && npm run build -w @parikshahub/exam && npm run build -w @parikshahub/scoring && npm run build -w @parikshahub/notifications && npm run build -w @parikshahub/worker && npm run build -w @parikshahub/simulators && npm run build -w @parikshahub/scenario-runner && npm run build -w @parikshahub/loadtest && npm run build -w @parikshahub/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:domain": "npm run test -w @parikshahub/domain",
+    "db:generate": "npm run generate -w @parikshahub/db",
+    "db:migrate": "npm run migrate -w @parikshahub/db",
+    "db:deploy": "npm run migrate:deploy -w @parikshahub/db",
+    "db:seed": "npm run seed -w @parikshahub/db",
+    "db:studio": "npm run studio -w @parikshahub/db",
+    "scenario": "tsx tools/scenario-runner/src/index.ts",
+    "loadtest": "npm run loadtest -w @parikshahub/loadtest",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^10.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.2.4"
+  }
+}

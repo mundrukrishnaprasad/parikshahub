@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+scenario-report.json
+loadtest-report.json
+take-home_assessment*.pdf
+coverage
+**/*.tsbuildinfo
