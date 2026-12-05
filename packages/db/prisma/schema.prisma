@@ -1,0 +1,516 @@
+// ParikshaHub relational model.
+//
+// One PostgreSQL database is used locally, with table groups owned by one
+// service each. Services only query their own tables; see docs/solution.md for
+// the production split into separate databases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Identity and demo access
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id
+  email        String   @unique
+  name         String
+  role         String
+  passwordHash String
+  departmentId String?
+  centreId     String?
+  createdAt    DateTime @default(now())
+
+  @@map("users")
+}
+
+// ---------------------------------------------------------------------------
+// Applications and fees (applications service)
+// ---------------------------------------------------------------------------
+
+model Application {
+  id                  String   @id
+  applicantId         String   @unique
+  name                String
+  dateOfBirth         DateTime
+  phone               String
+  email               String
+  category            String   @default("general")
+  districtPreferences Json
+  accessibility       String   @default("none")
+  photoVersion        Int      @default(1)
+  status              String   @default("submitted")
+  feeStatus           String   @default("pending")
+  submittedAt         DateTime
+  updatedAt           DateTime @updatedAt
+
+  payments  FeePayment[]
+  refunds   FeeRefund[]
+  waiver    FeeWaiver?
+  objections Objection[]
+  allocation Allocation?
+  admitCards AdmitCard[]
+  sheets    Sheet[]
+  results   ResultRow[]
+
+  @@index([status])
+  @@index([feeStatus])
+  @@map("applications")
+}
+
+model FeePayment {
+  id              String   @id
+  applicationId   String
+  gatewayPaymentId String  @unique
+  purpose         String   @default("exam")
+  amountPaise     Int
+  status          String
+  receivedAt      DateTime
+  updatedAt       DateTime @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id])
+  refunds     FeeRefund[]
+
+  @@index([applicationId, purpose, status])
+  @@map("fee_payments")
+}
+
+model FeeRefund {
+  id            String   @id
+  applicationId String
+  objectionId   String   @unique
+  paymentId     String
+  amountPaise   Int
+  createdAt     DateTime
+
+  application Application @relation(fields: [applicationId], references: [id])
+  payment     FeePayment  @relation(fields: [paymentId], references: [id])
+
+  @@index([applicationId])
+  @@map("fee_refunds")
+}
+
+model FeeWaiver {
+  applicationId String   @id
+  reason        String
+  createdAt     DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+
+  @@map("fee_waivers")
+}
+
+model Objection {
+  id            String    @id
+  applicationId String
+  questionId    Int
+  shiftId       String
+  paymentId     String
+  amountPaise   Int
+  status        String    @default("filed")
+  filedAt       DateTime
+  resolvedAt    DateTime?
+  refundId      String?
+  reason        String?
+
+  application Application @relation(fields: [applicationId], references: [id])
+
+  @@unique([applicationId, questionId, shiftId])
+  @@index([status])
+  @@map("objections")
+}
+
+// ---------------------------------------------------------------------------
+// Centres, allocation and admit cards (exam service)
+// ---------------------------------------------------------------------------
+
+model Shift {
+  id        String   @id
+  paperCode String
+  startsAt  DateTime
+
+  @@map("shifts")
+}
+
+model Centre {
+  id             String    @id
+  districtId     String
+  name           String
+  seats          Int
+  accessibleSeats Int
+  scribeSeats    Int
+  cancelled      Boolean   @default(false)
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  allocations Allocation[]
+  admitCards  AdmitCard[]
+
+  @@index([districtId])
+  @@map("centres")
+}
+
+model AllocationRun {
+  id          String   @id
+  runId       String   @unique
+  shiftId     String
+  reason      String
+  inputHash   String
+  assigned    Int
+  unallocated Int
+  createdAt   DateTime @default(now())
+
+  @@map("allocation_runs")
+}
+
+model Allocation {
+  id             String   @id
+  applicationId  String   @unique
+  centreId       String
+  districtId     String
+  shiftId        String
+  seatNumber     Int
+  preferenceRank Int
+  accessibility  String
+  runId          String
+  createdAt      DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+  centre      Centre      @relation(fields: [centreId], references: [id])
+
+  @@unique([centreId, shiftId, seatNumber])
+  @@index([centreId])
+  @@index([shiftId])
+  @@map("allocations")
+}
+
+model AdmitCard {
+  id            String    @id
+  applicationId String
+  version       Int
+  status        String
+  centreId      String
+  districtId    String
+  shiftId       String
+  photoVersion  Int
+  objectKey     String?
+  qrToken       String
+  accessibility String
+  issuedAt      DateTime?
+  invalidatedAt DateTime?
+  replacedBy    String?
+
+  application Application @relation(fields: [applicationId], references: [id])
+  centre      Centre      @relation(fields: [centreId], references: [id])
+
+  @@unique([applicationId, version])
+  @@index([applicationId, status])
+  @@index([status])
+  @@map("admit_cards")
+}
+
+model AdmitCardJob {
+  id            String   @id
+  applicationId String
+  version       Int
+  priority      Int
+  reason        String
+  status        String   @default("pending")
+  attempts      Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([applicationId, version])
+  @@index([status, priority])
+  @@map("admit_card_jobs")
+}
+
+// ---------------------------------------------------------------------------
+// Scanning, keys, scoring and results (scoring service)
+// ---------------------------------------------------------------------------
+
+model UploadBatch {
+  id               String    @id
+  hubId            String
+  batchId          String
+  total            Int
+  receivedIndices  Json
+  sheetIds         Json
+  duplicateSheetIds Json
+  corruptSheetIds  Json
+  startedAt        DateTime
+  completedAt      DateTime?
+
+  @@unique([hubId, batchId])
+  @@map("upload_batches")
+}
+
+model Sheet {
+  id            String    @id
+  sheetId       String    @unique
+  hubId         String
+  batchId       String
+  applicationId String
+  shiftId       String
+  imageKey      String
+  checksum      String
+  answers       Json
+  status        String
+  reviewReason  String?
+  receivedAt    DateTime
+  scoredAt      DateTime?
+
+  application Application @relation(fields: [applicationId], references: [id])
+  scores      Score[]
+
+  @@index([status])
+  @@index([shiftId])
+  @@map("sheets")
+}
+
+model AnswerKey {
+  id          String   @id
+  shiftId     String
+  version     Int
+  status      String
+  questions   Json
+  publishedAt DateTime
+  reason      String?
+
+  scores Score[]
+
+  @@unique([shiftId, version])
+  @@map("answer_keys")
+}
+
+model Score {
+  id              String   @id
+  sheetId         String
+  applicationId   String
+  shiftId         String
+  correct         Int
+  wrong           Int
+  blank           Int
+  dropped         Int
+  rawMarks        Float
+  keyVersionId    String
+  sheetImageKey   String
+  scoredAt        DateTime
+
+  sheet    Sheet     @relation(fields: [sheetId], references: [id])
+  key      AnswerKey @relation(fields: [keyVersionId], references: [id])
+
+  @@unique([sheetId, keyVersionId])
+  @@index([shiftId])
+  @@index([applicationId])
+  @@map("scores")
+}
+
+model Normalisation {
+  id                   String   @id
+  version              Int      @unique
+  shiftStatistics      Json
+  overallMean          Float
+  overallStandardDeviation Float
+  computedAt           DateTime
+  keyVersionIds        Json
+  reason               String?
+
+  @@map("normalisations")
+}
+
+model ResultRevision {
+  id              String   @id
+  revision        Int      @unique
+  reason          String
+  publishedAt     DateTime
+  announcedAt     DateTime
+  normalisationId String
+  keyVersionIds   Json
+  candidateCount  Int
+
+  rows ResultRow[]
+
+  @@map("result_revisions")
+}
+
+model ResultRow {
+  id                     String @id
+  revision               Int
+  applicationId          String
+  sheetId                String
+  rank                   Int
+  normalisedMarks        Float
+  rawMarks               Float
+  wrong                  Int
+  dateOfBirth            DateTime
+  shiftId                String
+  keyVersionId           String
+  normalisationVersionId String
+
+  application Application    @relation(fields: [applicationId], references: [id])
+  resultRevision ResultRevision @relation(fields: [revision], references: [revision])
+
+  @@unique([revision, applicationId])
+  @@unique([revision, rank])
+  @@index([applicationId])
+  @@map("result_rows")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (notifications service)
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id             String    @id
+  applicationId  String
+  channel        String
+  template       String
+  revision       Int
+  dedupeKey      String    @unique
+  status         String
+  attempts       Int       @default(0)
+  vendorMessageId String?
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  failureReason  String?
+
+  @@index([applicationId, template])
+  @@index([status])
+  @@map("notifications")
+}
+
+model Department {
+  id           String @id
+  name         String
+  endpointUrl  String
+  signingSecret String
+  posts        Post[]
+  notifications DepartmentNotification[]
+
+  @@map("departments")
+}
+
+model Post {
+  id           String @id
+  departmentId String
+  name         String
+  vacancyCount Int
+  department   Department @relation(fields: [departmentId], references: [id])
+  notifications DepartmentNotification[]
+
+  @@map("posts")
+}
+
+model DepartmentNotification {
+  id            String    @id
+  departmentId  String
+  postId        String
+  revision      Int
+  selectionHash String
+  payload       String
+  signature     String
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime
+  deliveredAt   DateTime?
+  lastError     String?
+
+  department Department @relation(fields: [departmentId], references: [id])
+  post       Post       @relation(fields: [postId], references: [id])
+
+  @@unique([departmentId, postId, revision])
+  @@index([status, nextAttemptAt])
+  @@map("department_notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Attendance, outbox, inbox, audit, clock and scenario runs (platform)
+// ---------------------------------------------------------------------------
+
+model Attendance {
+  id            String   @id
+  centreId      String
+  shiftId       String
+  applicationId String
+  present       Boolean
+  receivedAt    DateTime
+
+  @@unique([applicationId, shiftId])
+  @@index([centreId, shiftId])
+  @@map("attendance")
+}
+
+model OutboxEvent {
+  id            String    @id
+  type          String
+  version       Int
+  payload       Json
+  correlationId String
+  causationId   String?
+  occurredAt    DateTime
+  publishedAt   DateTime?
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime
+  status        String    @default("pending")
+
+  @@index([status, nextAttemptAt])
+  @@map("outbox_events")
+}
+
+model InboxEvent {
+  id          String   @id
+  consumer    String
+  eventId     String
+  processedAt DateTime
+
+  @@unique([consumer, eventId])
+  @@map("inbox_events")
+}
+
+model AuditLog {
+  id            String   @id
+  entity        String
+  entityId      String
+  action        String
+  payload       Json
+  correlationId String
+  actorId       String?
+  createdAt     DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}
+
+model SystemClock {
+  id          String   @id @default("singleton")
+  currentTime DateTime
+
+  @@map("system_clock")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
+
+model ScenarioRun {
+  id         String    @id
+  scenario   String
+  seed       Int
+  status     String
+  result     Json?
+  startedAt  DateTime
+  finishedAt DateTime?
+
+  @@map("scenario_runs")
+}
