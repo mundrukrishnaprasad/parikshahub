@@ -44,6 +44,7 @@ model Application {
   category            String   @default("general")
   districtPreferences Json
   accessibility       String   @default("none")
+  shiftId             String?
   photoVersion        Int      @default(1)
   status              String   @default("submitted")
   feeStatus           String   @default("pending")
@@ -61,6 +62,7 @@ model Application {
 
   @@index([status])
   @@index([feeStatus])
+  @@index([shiftId, feeStatus])
   @@map("applications")
 }
 
@@ -198,6 +200,7 @@ model AdmitCard {
   centreId      String
   districtId    String
   shiftId       String
+  candidateName String   @default("")
   photoVersion  Int
   objectKey     String?
   qrToken       String
@@ -380,9 +383,12 @@ model Notification {
   sentAt         DateTime?
   deliveredAt    DateTime?
   failureReason  String?
+  nextAttemptAt  DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([applicationId, template])
-  @@index([status])
+  @@index([status, nextAttemptAt])
   @@map("notifications")
 }
 

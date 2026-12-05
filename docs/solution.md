@@ -29,8 +29,8 @@ work. The order was:
    and one dashboard per role.
 7. Package it so a reviewer with only Docker can run all of it.
 
-The result is 18 memory scenarios, 12 live HTTP scenarios, 56 automated tests and
-a scaled-down load test. Six scenarios are memory-only because reproducing their
+The result is 18 memory scenarios, 13 live HTTP scenarios, 56 automated tests and
+a scaled-down load test. Five scenarios are memory-only because reproducing their
 scale over HTTP would take longer than the assessment window; this is stated
 explicitly in section 8.
 
@@ -411,15 +411,15 @@ the Docker stack.
 | 15 | Late attendance flags an uploaded sheet as absent instead of scoring it | Pass | Pass | Late absence flags, sheet not scored, restoration path |
 | 16 | A corrupt sheet enters review without blocking the batch | Pass | Pass | Corrupt isolated, rest of batch usable |
 | 17 | Old and new consumers handle v1 and v2 events together | Pass | Not run | Upcast, unknown fields tolerated, no consumer crash |
-| 18 | The merit list rebuilds from history and matches exactly | Pass | Not run | Rebuild equals published rows |
+| 18 | The merit list rebuilds from history and matches exactly | Pass | Pass | Rebuild equals published rows |
 
 Final run:
 
 - Memory: 18/18 scenarios, 114/114 checks.
-- Live HTTP: 12/12 scenarios, 113/113 checks.
+- Live HTTP: 13/13 scenarios, 138/138 checks.
 - Domain and broker tests: 56 passed.
-- Load test: 2,417 requests, 0 errors, 218.4 requests per second, p50 67.8 ms,
-  p95 154.0 ms, p99 294.4 ms.
+- Load test: 1,390 requests, 0 errors, 125.4 requests per second, p50 127.7 ms,
+  p95 281.0 ms, p99 370.2 ms.
 
 The memory-only scenarios are not hidden failures. Scenario 9 creates 12,000
 objections and scenario 11 simulates a mid-rescore crash; both are covered by the
@@ -441,18 +441,21 @@ These are the gaps a reviewer should know before probing the system.
    RabbitMQ, Redis or the Node services. The walkthrough video is still an
    external submission artefact.
 2. **One PostgreSQL instance, logical ownership.** Services do not write each
-   other's tables, but scoring and read models join shared tables. Production
-   would split schemas or databases and enforce grants. The assessment optimises
-   for a one-command local stack.
+   other's tables, and cross-service lookups use internal HTTP directories
+   (`/internal/applications/*` and `/internal/results/*`), while the gateway
+   still reads shared tables for its public result read model and admin views.
+   Production would split schemas or databases and enforce grants. The
+   assessment optimises for a one-command local stack.
 3. **Payment status query is not wired.** The callback is the only writer of
    payment outcome. A production gateway integration needs a reconciliation job
    that compares callback and status-query views and resolves disagreement
    without creating a second success.
-4. **Candidate notification retries stop at the queue limit.** SMS and WhatsApp
-   deliveries get eight RabbitMQ attempts. A vendor outage longer than that
-   leaves the row pending until an operator replays the DLQ. Department
-   notifications have the extra PostgreSQL sweeper; candidate notifications do
-   not.
+4. **Notification delivery is simulated and finite.** Candidate notifications
+   now use a PostgreSQL-backed recovery sweeper (`sweepPendingNotifications` on
+   a 5-second interval) plus WhatsApp/SMS fallbacks and async delivery receipts,
+   while department deliveries retry up to 20 attempts with exponential backoff.
+   In production, prolonged external vendor outages still require DLQ replay
+   and provider-specific webhook reconciliation.
 5. **Department selections are simplified.** The campaign takes the top 200
    result rows and slices them by post vacancy count. It does not implement
    reservation categories, post-specific eligibility or multiple posts per

@@ -8,9 +8,11 @@ import {
   type AllocationCandidate,
   type AllocationCentre,
   type AllocationResult,
+  type CancellationResult,
   type SeatAssignment
 } from "@parikshahub/domain";
 import type { EventBus } from "@parikshahub/bus";
+import { listApplicationsForShift } from "./applicationDirectory.js";
 import { appendEvent } from "./outbox.js";
 import { QUEUES } from "@parikshahub/shared";
 
@@ -32,12 +34,10 @@ function asAccessibility(value: string): AccessibilityNeed {
 }
 
 export async function loadAllocationInput(
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  shiftId: string
 ): Promise<AllocationInput> {
-  const applications = await prisma.application.findMany({
-    where: { feeStatus: { in: ["paid", "waived"] } },
-    orderBy: { submittedAt: "asc" }
-  });
+  const applications = await listApplicationsForShift(shiftId, ["paid", "waived"]);
   const centres = await prisma.centre.findMany({ orderBy: { id: "asc" } });
   return {
     applications: applications.map((application) => ({
@@ -46,7 +46,7 @@ export async function loadAllocationInput(
     })),
     candidates: applications.map((application) => ({
       applicationId: application.id,
-      submittedAt: application.submittedAt.toISOString(),
+      submittedAt: application.submittedAt,
       districtPreferences: parsePreferences(application.districtPreferences),
       accessibility: asAccessibility(application.accessibility)
     })),
@@ -80,7 +80,7 @@ export async function runAllocation(
   prisma: PrismaClient,
   input: { shiftId: string; reason?: "initial" | "rerun" | "centre_cancelled"; runId?: string }
 ): Promise<AllocationRunSummary> {
-  const { candidates, centres } = await loadAllocationInput(prisma);
+  const { candidates, centres } = await loadAllocationInput(prisma, input.shiftId);
   const runId = input.runId ?? `run_${randomUUID()}`;
   const result = allocateSeats(candidates, centres, {
     shiftId: input.shiftId,
@@ -170,6 +170,7 @@ function assignmentFromRow(row: {
 export interface CancellationSummary {
   centreId: string;
   shiftId: string;
+  shiftIds: string[];
   moved: number;
   unallocated: number;
   invalidatedCards: number;
@@ -178,9 +179,11 @@ export interface CancellationSummary {
 }
 
 /**
- * Cancels one centre and moves only the candidates seated there. Existing seat
- * numbers for everyone else are left untouched. Old cards are invalidated and
- * replacement jobs are enqueued at reissue priority, ahead of bulk work.
+ * Cancels one centre and moves only the candidates seated there. A centre can
+ * host candidates from more than one shift, so each affected shift is
+ * reallocated inside its own seat map; candidates in other shifts keep their
+ * existing seats and cards. Old cards are invalidated and replacement jobs are
+ * enqueued at reissue priority, ahead of bulk work.
  */
 export async function cancelCentreAndReissue(
   prisma: PrismaClient,
@@ -194,38 +197,56 @@ export async function cancelCentreAndReissue(
   if (centre.cancelled) {
     throw new Error(`Centre ${input.centreId} is already cancelled`);
   }
-  const { candidates, centres } = await loadAllocationInput(prisma);
+
   const allocationRows = await prisma.allocation.findMany({
-    where: { centreId: input.centreId }
+    where: { centreId: input.centreId },
+    select: { shiftId: true }
   });
-  const shiftId = allocationRows[0]?.shiftId ?? "shift-1";
-  const allShiftRows = await prisma.allocation.findMany({ where: { shiftId } });
-  const allocatedIds = new Set(allShiftRows.map((row) => row.applicationId));
-  const previous: AllocationResult = {
-    runId: allShiftRows[0]?.runId ?? "previous",
-    shiftId,
-    assignments: allShiftRows.map(assignmentFromRow),
-    unallocated: candidates
-      .filter((candidate) => !allocatedIds.has(candidate.applicationId))
-      .map((candidate) => ({
-        applicationId: candidate.applicationId,
-        reason: "no_capacity_in_preferences" as const
-      })),
-    centreUsage: {},
-    inputHash: "previous"
-  };
+  const shiftIds = [...new Set(allocationRows.map((row) => row.shiftId))].sort();
+  if (shiftIds.length === 0) {
+    shiftIds.push("shift-1");
+  }
 
   const runId = `cancel_${randomUUID()}`;
-  const cancellation = cancelCentre(
-    previous,
-    candidates,
-    centres,
-    input.centreId,
-    { shiftId, runId }
-  );
-  const affectedIds = cancellation.invalidatedCardApplicationIds;
+  const cancellations: Array<{ shiftId: string; cancellation: CancellationResult }> = [];
+  const affectedIds = new Set<string>();
+  const affectedByShift = new Map<string, string[]>();
+  let moved = 0;
+  let unallocated = 0;
+
+  for (const shiftId of shiftIds) {
+    const { candidates, centres } = await loadAllocationInput(prisma, shiftId);
+    const allShiftRows = await prisma.allocation.findMany({ where: { shiftId } });
+    const allocatedIds = new Set(allShiftRows.map((row) => row.applicationId));
+    const previous: AllocationResult = {
+      runId: allShiftRows[0]?.runId ?? "previous",
+      shiftId,
+      assignments: allShiftRows.map(assignmentFromRow),
+      unallocated: candidates
+        .filter((candidate) => !allocatedIds.has(candidate.applicationId))
+        .map((candidate) => ({
+          applicationId: candidate.applicationId,
+          reason: "no_capacity_in_preferences" as const
+        })),
+      centreUsage: {},
+      inputHash: "previous"
+    };
+    const cancellation = cancelCentre(previous, candidates, centres, input.centreId, {
+      shiftId,
+      runId: `${runId}_${shiftId}`
+    });
+    cancellations.push({ shiftId, cancellation });
+    const affected = cancellation.invalidatedCardApplicationIds;
+    affectedByShift.set(shiftId, affected);
+    for (const applicationId of affected) {
+      affectedIds.add(applicationId);
+    }
+    moved += cancellation.moved.length;
+    unallocated += cancellation.unallocated.length;
+  }
+
   const latestCards = await prisma.admitCard.findMany({
-    where: { applicationId: { in: affectedIds }, status: "ready" },
+    where: { applicationId: { in: [...affectedIds] }, status: "ready" },
     orderBy: [{ applicationId: "asc" }, { version: "desc" }]
   });
   const latestByApplication = new Map<string, (typeof latestCards)[number]>();
@@ -243,42 +264,47 @@ export async function cancelCentreAndReissue(
         data: { cancelled: true, cancelledAt: new Date(input.now) }
       });
       await tx.allocation.deleteMany({ where: { centreId: input.centreId } });
-      for (const assignment of cancellation.moved) {
-        await tx.allocation.upsert({
-          where: { applicationId: assignment.applicationId },
-          update: {
-            centreId: assignment.centreId,
-            districtId: assignment.districtId,
-            shiftId: assignment.shiftId,
-            seatNumber: assignment.seatNumber,
-            preferenceRank: assignment.preferenceRank,
-            accessibility: assignment.accessibility,
-            runId
-          },
-          create: {
-            id: `alloc_${assignment.applicationId}_${shiftId}`,
-            applicationId: assignment.applicationId,
-            centreId: assignment.centreId,
-            districtId: assignment.districtId,
-            shiftId: assignment.shiftId,
-            seatNumber: assignment.seatNumber,
-            preferenceRank: assignment.preferenceRank,
-            accessibility: assignment.accessibility,
-            runId
+
+      for (const { shiftId, cancellation } of cancellations) {
+        const shiftRunId = `${runId}_${shiftId}`;
+        for (const assignment of cancellation.moved) {
+          await tx.allocation.upsert({
+            where: { applicationId: assignment.applicationId },
+            update: {
+              centreId: assignment.centreId,
+              districtId: assignment.districtId,
+              shiftId: assignment.shiftId,
+              seatNumber: assignment.seatNumber,
+              preferenceRank: assignment.preferenceRank,
+              accessibility: assignment.accessibility,
+              runId: shiftRunId
+            },
+            create: {
+              id: `alloc_${assignment.applicationId}_${shiftId}`,
+              applicationId: assignment.applicationId,
+              centreId: assignment.centreId,
+              districtId: assignment.districtId,
+              shiftId: assignment.shiftId,
+              seatNumber: assignment.seatNumber,
+              preferenceRank: assignment.preferenceRank,
+              accessibility: assignment.accessibility,
+              runId: shiftRunId
+            }
+          });
+        }
+        await tx.allocationRun.create({
+          data: {
+            id: shiftRunId,
+            runId: shiftRunId,
+            shiftId,
+            reason: "centre_cancelled",
+            inputHash: cancellation.result.inputHash,
+            assigned: cancellation.result.assignments.length,
+            unallocated: cancellation.result.unallocated.length
           }
         });
       }
-      await tx.allocationRun.create({
-        data: {
-          id: runId,
-          runId,
-          shiftId,
-          reason: "centre_cancelled",
-          inputHash: cancellation.result.inputHash,
-          assigned: cancellation.result.assignments.length,
-          unallocated: cancellation.result.unallocated.length
-        }
-      });
+
       await appendEvent(tx, {
         type: "centre.cancelled",
         producer: "exam",
@@ -349,18 +375,24 @@ export async function cancelCentreAndReissue(
         });
       }
 
-      await appendEvent(tx, {
-        type: "admitcard.batch.requested",
-        producer: "exam",
-        correlationId: runId,
-        occurredAt: input.now,
-        payload: {
-          batchId: runId,
-          shiftId,
-          priority: REISSUE_PRIORITY,
-          applicationIds: affectedIds
+      for (const { shiftId } of cancellations) {
+        const applicationIds = affectedByShift.get(shiftId) ?? [];
+        if (applicationIds.length === 0) {
+          continue;
         }
-      });
+        await appendEvent(tx, {
+          type: "admitcard.batch.requested",
+          producer: "exam",
+          correlationId: runId,
+          occurredAt: input.now,
+          payload: {
+            batchId: `${runId}_${shiftId}`,
+            shiftId,
+            priority: REISSUE_PRIORITY,
+            applicationIds
+          }
+        });
+      }
     },
     { maxWait: 15_000, timeout: 120_000 }
   );
@@ -385,9 +417,10 @@ export async function cancelCentreAndReissue(
 
   return {
     centreId: input.centreId,
-    shiftId,
-    moved: cancellation.moved.length,
-    unallocated: cancellation.unallocated.length,
+    shiftId: shiftIds.length === 1 ? shiftIds[0]! : "multiple",
+    shiftIds,
+    moved,
+    unallocated,
     invalidatedCards: latestByApplication.size,
     jobsEnqueued: jobs.length,
     runId

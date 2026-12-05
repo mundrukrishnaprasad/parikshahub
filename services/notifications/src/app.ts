@@ -15,8 +15,10 @@ import {
   createSingleNotification,
   env,
   errorHandler,
+  handleNotificationReceipt,
   HttpError,
   internalOnly,
+  listResultRecipients,
   parsePagination,
   prismaInboxRepository,
   requireRoles,
@@ -43,6 +45,13 @@ const InternalNotificationSchema = z.object({
 const DepartmentCampaignSchema = z.object({
   revision: z.number().int().positive(),
   reason: z.string().min(3).default("Result publication")
+});
+
+const ReceiptSchema = z.object({
+  vendorMessageId: z.string().min(1),
+  status: z.enum(["delivered", "failed"]),
+  occurredAt: z.string().optional(),
+  reason: z.string().optional()
 });
 
 export interface NotificationsContext {
@@ -158,6 +167,25 @@ export function createNotificationsApp(
         now
       });
       response.status(201).json(result);
+    })
+  );
+  app.post(
+    "/internal/receipts",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const body = ReceiptSchema.parse(request.body);
+      const now = await context.clock.now();
+      const result = await handleNotificationReceipt(
+        context.prisma,
+        context.bus,
+        {
+          ...body,
+          now
+        }
+      );
+      // A 202 tells the simulator to retry: the send may still be in flight
+      // and the vendor message id has not been persisted yet.
+      response.status(result.matched ? 200 : 202).json(result);
     })
   );
 
@@ -290,14 +318,11 @@ export async function startNotificationSubscriptions(
       await withInbox(inbox, "notifications.result-published", event, async () => {
         const payload = event.payload as { revision: number; reason: string };
         const now = await context.clock.now();
-        const rows = await context.prisma.resultRow.findMany({
-          where: { revision: payload.revision },
-          select: { applicationId: true }
-        });
+        const applicationIds = await listResultRecipients(payload.revision);
         await createNotificationCampaign(context.prisma, context.bus, {
           template: "result_published",
           revision: payload.revision,
-          applicationIds: rows.map((row) => row.applicationId),
+          applicationIds,
           channels: ["sms"],
           now,
           correlationId: event.id
@@ -317,14 +342,11 @@ export async function startNotificationSubscriptions(
       await withInbox(inbox, "notifications.result-revised", event, async () => {
         const payload = event.payload as { revision: number; reason: string };
         const now = await context.clock.now();
-        const rows = await context.prisma.resultRow.findMany({
-          where: { revision: payload.revision },
-          select: { applicationId: true }
-        });
+        const applicationIds = await listResultRecipients(payload.revision);
         await createNotificationCampaign(context.prisma, context.bus, {
           template: "result_revised",
           revision: payload.revision,
-          applicationIds: rows.map((row) => row.applicationId),
+          applicationIds,
           channels: ["sms"],
           now,
           correlationId: event.id

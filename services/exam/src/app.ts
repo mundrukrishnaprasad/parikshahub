@@ -20,6 +20,7 @@ import {
   correlationIdOf,
   correlationMiddleware,
   enqueueAdmitCardJob,
+  ensureAdmitCardPdf,
   env,
   errorHandler,
   generateAdmitCard,
@@ -272,16 +273,13 @@ export function createExamApp(context: ExamContext): express.Express {
         ],
         token
       );
-      const application = await context.prisma.application.findUnique({
-        where: { id: card.applicationId }
-      });
       const allocation = await context.prisma.allocation.findUnique({
         where: { applicationId: card.applicationId }
       });
       const centre = await context.prisma.centre.findUnique({
         where: { id: card.centreId }
       });
-      const name = application?.name ?? "Unknown";
+      const name = card.candidateName || "Unknown";
       const maskedName =
         name.split(" ").length > 1
           ? `${name.split(" ")[0]} ${name.split(" ").slice(-1)[0]![0]}.`
@@ -565,7 +563,18 @@ export function createExamApp(context: ExamContext): express.Express {
       if (!card?.objectKey) {
         throw new HttpError(404, "admit_card_not_ready", "No ready admit card");
       }
-      const object = await context.store.get(card.objectKey);
+      const now = await context.clock.now();
+      const { objectKey } = await ensureAdmitCardPdf(
+        {
+          prisma: context.prisma,
+          store: context.store,
+          bus: context.bus,
+          now,
+          secret: env.ADMIT_CARD_SECRET
+        },
+        card.id
+      );
+      const object = await context.store.get(objectKey);
       response.setHeader("content-type", object.contentType ?? "application/pdf");
       response.setHeader(
         "content-disposition",

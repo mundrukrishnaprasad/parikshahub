@@ -171,11 +171,11 @@ when the run fails.
 | --- | --- | --- |
 | Domain and broker tests | 56 passed | 50 domain, 6 broker |
 | Memory scenarios | 18/18 scenarios, 114/114 checks | Deterministic, seeded fixtures |
-| Live HTTP scenarios | 12/12 scenarios, 113/113 checks | Real services, RabbitMQ, PostgreSQL, S3Mock |
-| Public result load test | 2,417 requests, 0 errors | 10 s, concurrency 20, 218.4 req/s, p50 67.8 ms, p95 154.0 ms, p99 294.4 ms |
+| Live HTTP scenarios | 13/13 scenarios, 138/138 checks | Real services, RabbitMQ, PostgreSQL, S3Mock |
+| Public result load test | 1,390 requests, 0 errors | 10 s, concurrency 20, 125.4 req/s, p50 127.7 ms, p95 281.0 ms, p99 370.2 ms |
 
 The committed `scenario-report.json` is the combined memory and live run:
-30/30 scenarios and 227/227 checks. The load test was run against the Docker
+31/31 scenarios and 252/252 checks. The load test was run against the Docker
 stack on a developer laptop. The numbers are a scaled-down measurement, not a
 capacity claim for nine lakh candidates; `docs/operations.md` explains the
 extrapolation and the first expected bottleneck.

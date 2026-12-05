@@ -1,4 +1,6 @@
 export * from "./config.js";
+export * from "./applicationDirectory.js";
+export * from "./scoringDirectory.js";
 export * from "./auth.js";
 export * from "./http.js";
 export * from "./s3.js";

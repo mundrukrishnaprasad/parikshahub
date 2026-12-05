@@ -369,6 +369,130 @@ export function createApplicationsApp(context: ApplicationsContext): express.Exp
     })
   );
 
+  // Service-to-service directory reads. These endpoints are the only way the
+  // allocation, admit-card, scoring and notification services learn about an
+  // application; none of them reads the applications tables directly.
+  app.get(
+    "/internal/applications/ids",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const page = Math.max(1, Number(request.query.page ?? 1) || 1);
+      const pageSize = Math.min(
+        10_000,
+        Math.max(1, Number(request.query.pageSize ?? 5_000) || 5_000)
+      );
+      const [items, total] = await Promise.all([
+        context.prisma.application.findMany({
+          select: { id: true },
+          orderBy: { id: "asc" },
+          skip: (page - 1) * pageSize,
+          take: pageSize
+        }),
+        context.prisma.application.count()
+      ]);
+      response.json({
+        items: items.map((item) => item.id),
+        total,
+        page,
+        pageSize
+      });
+    })
+  );
+  app.get(
+    "/internal/applications",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const shiftId =
+        typeof request.query.shiftId === "string" ? request.query.shiftId : undefined;
+      const feeStatus =
+        typeof request.query.feeStatus === "string"
+          ? request.query.feeStatus.split(",").filter(Boolean)
+          : undefined;
+      const ids =
+        typeof request.query.ids === "string"
+          ? request.query.ids.split(",").filter(Boolean)
+          : undefined;
+      const page = Math.max(1, Number(request.query.page ?? 1) || 1);
+      const pageSize = Math.min(
+        10_000,
+        Math.max(1, Number(request.query.pageSize ?? 5_000) || 5_000)
+      );
+      const where = {
+        ...(shiftId ? { shiftId } : {}),
+        ...(ids && ids.length > 0 ? { id: { in: ids } } : {}),
+        ...(feeStatus && feeStatus.length > 0
+          ? { feeStatus: { in: feeStatus } }
+          : {})
+      };
+      const [items, total] = await Promise.all([
+        context.prisma.application.findMany({
+          where,
+          orderBy: { submittedAt: "asc" },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: {
+            id: true,
+            applicantId: true,
+            name: true,
+            dateOfBirth: true,
+            phone: true,
+            email: true,
+            category: true,
+            districtPreferences: true,
+            accessibility: true,
+            shiftId: true,
+            photoVersion: true,
+            feeStatus: true,
+            submittedAt: true
+          }
+        }),
+        context.prisma.application.count({ where })
+      ]);
+      response.json({ items, total, page, pageSize });
+    })
+  );
+  app.get(
+    "/internal/applications/:id",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const application = await context.prisma.application.findUnique({
+        where: { id: String(request.params.id) },
+        select: {
+          id: true,
+          applicantId: true,
+          name: true,
+          dateOfBirth: true,
+          phone: true,
+          email: true,
+          category: true,
+          districtPreferences: true,
+          accessibility: true,
+          shiftId: true,
+          photoVersion: true,
+          feeStatus: true,
+          submittedAt: true
+        }
+      });
+      if (!application) {
+        throw new HttpError(404, "application_not_found", "Application not found");
+      }
+      response.json(application);
+    })
+  );
+  app.get(
+    "/internal/payments/:id",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const payment = await context.prisma.feePayment.findUnique({
+        where: { id: String(request.params.id) }
+      });
+      if (!payment) {
+        throw new HttpError(404, "payment_not_found", "Payment not found");
+      }
+      response.json(payment);
+    })
+  );
+
   app.use(authMiddleware(env.AUTH_SECRET));
 
   app.get(

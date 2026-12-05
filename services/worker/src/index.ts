@@ -10,7 +10,8 @@ import {
   rescoreShift,
   runAllocation,
   scoreOneSheet,
-  startService
+  startService,
+  sweepPendingNotifications
 } from "@parikshahub/platform";
 import { QUEUES } from "@parikshahub/shared";
 
@@ -261,6 +262,29 @@ function startDepartmentSweeper(): void {
   });
 }
 
+async function sweepNotifications(): Promise<void> {
+  const now = await context.clock.now();
+  await sweepPendingNotifications(context.prisma, context.bus, { now });
+}
+
+function startNotificationSweeper(): void {
+  const timer = setInterval(() => {
+    void sweepNotifications().catch((error) => {
+      console.error(
+        "[worker] notification sweep failed",
+        error instanceof Error ? error.message : error
+      );
+    });
+  }, 5_000);
+  timer.unref();
+  void sweepNotifications().catch((error) => {
+    console.error(
+      "[worker] notification sweep failed",
+      error instanceof Error ? error.message : error
+    );
+  });
+}
+
 const consumers: Array<{ kind: string; start: () => Promise<void> }> = [
   { kind: "admitcard", start: consumeAdmitCards },
   { kind: "allocation", start: consumeAllocation },
@@ -280,6 +304,11 @@ for (const consumer of consumers) {
 if (kinds.has("department")) {
   startDepartmentSweeper();
   console.log("[worker] department notification sweeper started");
+}
+
+if (kinds.has("notification")) {
+  startNotificationSweeper();
+  console.log("[worker] notification recovery sweeper started");
 }
 
 const app = express();

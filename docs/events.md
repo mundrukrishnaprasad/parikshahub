@@ -12,8 +12,8 @@ The implementation lives in:
   queues and dead-letter routing.
 - `packages/platform/src/outbox.ts` - transactional outbox writer and dispatcher.
 - `packages/bus/src/index.ts` - `withInbox` consumer deduplication.
-- `services/worker/src/index.ts` - the six queue consumers and the department
-  long-retry sweeper.
+- `services/worker/src/index.ts` - the six queue consumers plus the department
+  and candidate notification sweepers.
 
 ## 1. Envelope
 
@@ -89,7 +89,8 @@ them after the database transaction commits.
 | `result.revised` | 1 | scoring | notifications | `revision`, `previousRevision`, `publishedAt`, `reason`, `changedCandidates`, `affectedDepartmentIds` |
 | `notification.requested` | 1 | notifications | notifications (queues one delivery) | `notificationId`, `applicationId`, `channel`, `template`, `revision` |
 | `notification.sent` | 1 | notifications | none yet | `notificationId`, `applicationId`, `channel`, `template`, `vendorMessageId`, `sentAt` |
-| `notification.failed` | 1 | notifications | none yet | `notificationId`, `applicationId`, `channel`, `reason`, `attempt` |
+| `notification.delivered` | 1 | notifications | none yet | `notificationId`, `applicationId`, `channel`, `template`, `vendorMessageId`, `deliveredAt` |
+| `notification.failed` | 1 | notifications | none yet | `notificationId`, `applicationId`, `channel`, `reason`, `attempt`, optional `vendorMessageId`, `template` |
 | `department.notification.requested` | 1 | notifications | worker job `pariksha.department.jobs` | `notificationId`, `departmentId`, `postId`, `revision`, `selectionHash` |
 | `department.notification.delivered` | 1 | notifications | none yet | `notificationId`, `departmentId`, `deliveredAt`, `attempt` |
 | `merit.rebuild.requested` | 1 | scoring | notifications | `revision`, `reason` |
@@ -187,6 +188,14 @@ mechanism:
 This is intentionally at-least-once. Delivery is idempotent by notification id:
 the row becomes `delivered` with an attempt count, and a later replay returns
 `skipped`.
+
+### Candidate notification recovery and receipts
+
+Candidate notifications deduplicate on `(applicationId, channel, template, revision)`:
+
+1. When SMS is dropped or fails, delivery creates one WhatsApp fallback row with its own dedupe key. If WhatsApp exhausts 6 attempts, it falls back to SMS.
+2. Vendors that confirm asynchronously call `POST /internal/receipts` with `vendorMessageId`. Matched receipts transition the row to `delivered` (`notification.delivered`) or `failed` (`notification.failed`, creating an SMS fallback for non-SMS channels). Unmatched receipts return `202` so the vendor simulator retries once the send transaction commits.
+3. Every worker with the `notification` kind runs `sweepPendingNotifications` every 5 seconds. It selects `pending` rows with `nextAttemptAt <= now`, leases each with a 15-second forward shift, and re-enqueues them so un-published or retry-exhausted rows recover automatically.
 
 ### Outbox dispatch
 

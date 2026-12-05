@@ -1044,6 +1044,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /results/rebuild:
+    post:
+      tags: [Results]
+      summary: Rebuild and verify the latest published merit list from history
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                replace: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Rebuilt merit list matches the published revision
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { type: integer }
+                  candidateCount: { type: integer }
+                  matches: { type: boolean }
+                  rebuilt: { type: boolean }
+        "409":
+          description: Rebuilt merit list differs from the published revision
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { type: integer }
+                  candidateCount: { type: integer }
+                  matches: { type: boolean }
+                  rebuilt: { type: boolean }
   /results/rankings:
     get:
       tags: [Results]
@@ -1506,6 +1541,36 @@ paths:
                     type: object
                     additionalProperties: { type: integer }
   /internal/applications:
+    get:
+      tags: [Internal]
+      summary: Page applications for allocation or internal directories
+      description: Requires `x-internal-token`. Not exposed through the gateway.
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - name: shiftId
+          in: query
+          schema: { type: string }
+        - name: feeStatus
+          in: query
+          schema: { type: string }
+        - name: ids
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Application directory page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Application" }
     post:
       tags: [Internal]
       summary: Create an application from another service
@@ -1680,6 +1745,136 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdmitCard" }
+  /internal/applications/ids:
+    get:
+      tags: [Internal]
+      summary: Page all application ids
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Application id page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { type: string }
+  /internal/applications/{id}:
+    get:
+      tags: [Internal]
+      summary: Fetch one application directory record
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Application directory record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+  /internal/payments/{id}:
+    get:
+      tags: [Internal]
+      summary: Fetch one fee payment record
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Payment record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeePayment" }
+  /internal/results/{revision}/recipients:
+    get:
+      tags: [Internal]
+      summary: Page result recipient application ids for a revision
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - name: revision
+          in: path
+          required: true
+          schema: { type: integer }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Recipient id page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { type: string }
+  /internal/results/{revision}/top:
+    get:
+      tags: [Internal]
+      summary: Fetch top ranked candidates for a revision
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+        - name: revision
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+      responses:
+        "200":
+          description: Top ranked application ids
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        applicationId: { type: string }
+                        rank: { type: integer }
+                  total: { type: integer }
+  /internal/receipts:
+    post:
+      tags: [Internal]
+      summary: Record an asynchronous vendor delivery or failure receipt
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vendorMessageId, status]
+              properties:
+                vendorMessageId: { type: string }
+                status: { type: string, enum: [delivered, failed] }
+                occurredAt: { type: string, format: date-time }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Receipt matched and applied
+        "202":
+          description: Vendor message id not yet visible; retry later
 components:
   securitySchemes:
     bearerAuth:

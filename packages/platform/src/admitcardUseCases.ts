@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@parikshahub/db";
 import type { EventBus } from "@parikshahub/bus";
 import { signCardToken } from "@parikshahub/domain";
+import { getApplication } from "./applicationDirectory.js";
 import { appendEvent } from "./outbox.js";
 import { buildAdmitCardPdf } from "./pdf.js";
 import type { ObjectStore } from "./s3.js";
@@ -59,9 +60,7 @@ export async function generateAdmitCard(
     };
   }
 
-  const application = await context.prisma.application.findUnique({
-    where: { id: input.applicationId }
-  });
+  const application = await getApplication(input.applicationId);
   const allocation = await context.prisma.allocation.findUnique({
     where: { applicationId: input.applicationId }
   });
@@ -156,6 +155,7 @@ export async function generateAdmitCard(
           centreId: allocation.centreId,
           districtId: allocation.districtId,
           shiftId: allocation.shiftId,
+          candidateName: application.name,
           photoVersion: application.photoVersion,
           objectKey,
           qrToken,
@@ -172,6 +172,7 @@ export async function generateAdmitCard(
           centreId: allocation.centreId,
           districtId: allocation.districtId,
           shiftId: allocation.shiftId,
+          candidateName: application.name,
           photoVersion: application.photoVersion,
           objectKey,
           qrToken,
@@ -242,6 +243,63 @@ export async function generateAdmitCard(
   );
 
   return { status: "generated", cardId, objectKey, version: input.version };
+}
+
+/**
+ * Repairs a seeded or partially-written card whose database row exists but
+ * whose PDF object is missing. This is what makes the demo data work: the seed
+ * can create card rows without needing S3 at seed time, and the first download
+ * materialises the real PDF.
+ */
+export async function ensureAdmitCardPdf(
+  context: AdmitCardGenerationContext,
+  cardId: string
+): Promise<{ objectKey: string }> {
+  const card = await context.prisma.admitCard.findUnique({ where: { id: cardId } });
+  if (!card) {
+    throw new Error(`Unknown admit card ${cardId}`);
+  }
+  if (card.objectKey && (await context.store.exists(card.objectKey))) {
+    return { objectKey: card.objectKey };
+  }
+  const allocation = await context.prisma.allocation.findUnique({
+    where: { applicationId: card.applicationId }
+  });
+  if (!allocation) {
+    throw new Error(`No allocation for ${card.applicationId}`);
+  }
+  const centre = await context.prisma.centre.findUnique({
+    where: { id: allocation.centreId }
+  });
+  const shift = await context.prisma.shift.findUnique({
+    where: { id: allocation.shiftId }
+  });
+  const objectKey = card.objectKey ?? `admit-cards/${card.id}.pdf`;
+  const pdf = buildAdmitCardPdf({
+    cardId: card.id,
+    applicationId: card.applicationId,
+    candidateName: card.candidateName || "Candidate",
+    version: card.version,
+    centreName: centre?.name ?? allocation.centreId,
+    centreId: allocation.centreId,
+    districtId: allocation.districtId,
+    shiftId: allocation.shiftId,
+    paperCode: shift?.paperCode,
+    startsAt: shift?.startsAt.toISOString(),
+    seatNumber: allocation.seatNumber,
+    accessibility: allocation.accessibility,
+    qrToken: card.qrToken,
+    issuedAt: card.issuedAt?.toISOString() ?? context.now,
+    photoVersion: card.photoVersion
+  });
+  await context.store.put(objectKey, pdf, "application/pdf");
+  if (!card.objectKey) {
+    await context.prisma.admitCard.update({
+      where: { id: card.id },
+      data: { objectKey }
+    });
+  }
+  return { objectKey };
 }
 
 export function admitCardQueuePriority(priority: number): number {

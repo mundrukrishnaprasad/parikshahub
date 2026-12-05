@@ -8,6 +8,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Table, type TableColumn } from "@astryxdesign/core/Table";
@@ -294,11 +295,213 @@ function paymentColumns(): TableColumn<FeePayment>[] {
   ];
 }
 
+const DISTRICT_OPTIONS = [
+  { value: "d1", label: "District 1" },
+  { value: "d2", label: "District 2" },
+  { value: "d3", label: "District 3" }
+];
+
+const ACCESSIBILITY_OPTIONS = [
+  { value: "none", label: "No special requirement" },
+  { value: "ground_floor", label: "Ground-floor seat" },
+  { value: "scribe", label: "Scribe" }
+];
+
+function StartApplicationPanel({
+  user,
+  onCreated
+}: {
+  user: SessionUser;
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState(user.name);
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState(user.email);
+  const [category, setCategory] = useState("general");
+  const [preference1, setPreference1] = useState<string | null>(null);
+  const [preference2, setPreference2] = useState<string | null>(null);
+  const [preference3, setPreference3] = useState<string | null>(null);
+  const [accessibility, setAccessibility] = useState<string | null>("none");
+  const [submitState, setSubmitState] = useState<
+    { status: "idle" } | { status: "working" } | { status: "error"; message: string }
+  >({ status: "idle" });
+
+  async function submit(): Promise<void> {
+    const preferences = [preference1, preference2, preference3].filter(
+      (value): value is string => Boolean(value)
+    );
+    if (!name.trim() || !phone.trim() || !email.trim() || !dateOfBirth.trim()) {
+      setSubmitState({
+        status: "error",
+        message: "Name, date of birth, phone and email are required."
+      });
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth.trim())) {
+      setSubmitState({
+        status: "error",
+        message: "Date of birth must be in YYYY-MM-DD format."
+      });
+      return;
+    }
+    if (preferences.length === 0) {
+      setSubmitState({
+        status: "error",
+        message: "Choose at least one district preference."
+      });
+      return;
+    }
+    setSubmitState({ status: "working" });
+    try {
+      await api("/applications", {
+        method: "POST",
+        body: {
+          name: name.trim(),
+          dateOfBirth: dateOfBirth.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          category: category.trim() || "general",
+          districtPreferences: preferences,
+          accessibility: accessibility ?? "none"
+        }
+      });
+      setSubmitState({ status: "idle" });
+      onCreated();
+    } catch (error) {
+      setSubmitState({
+        status: "error",
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  return (
+    <Panel
+      title="Start your application"
+      description={`Signed in as ${user.name}. Complete the form to register for the exam.`}
+    >
+      <Stack gap={4}>
+        <Text color="secondary">
+          Your application is tied to one shift. After submitting, pay the exam
+          fee to become eligible for seat allocation and an admit card.
+        </Text>
+        <Grid columns={{ minWidth: 220, max: 2 }} gap={3}>
+          <TextInput label="Full name" value={name} onChange={setName} isRequired />
+          <TextInput
+            label="Date of birth"
+            value={dateOfBirth}
+            onChange={setDateOfBirth}
+            placeholder="YYYY-MM-DD"
+            isRequired
+          />
+          <TextInput
+            label="Phone"
+            type="tel"
+            value={phone}
+            onChange={setPhone}
+            isRequired
+          />
+          <TextInput
+            label="Email"
+            type="email"
+            value={email}
+            onChange={setEmail}
+            isRequired
+          />
+          <TextInput
+            label="Category"
+            value={category}
+            onChange={setCategory}
+            description="Used for fee waiver eligibility."
+          />
+          <Selector
+            label="Accessibility requirement"
+            options={ACCESSIBILITY_OPTIONS}
+            value={accessibility}
+            onChange={setAccessibility}
+            hasClear
+          />
+        </Grid>
+        <Stack gap={3}>
+          <Heading level={3}>District preferences</Heading>
+          <Text type="supporting">
+            Preference 1 is required. The allocator tries preferences in order.
+          </Text>
+          <Grid columns={{ minWidth: 220, max: 3 }} gap={3}>
+            <Selector
+              label="Preference 1"
+              options={DISTRICT_OPTIONS}
+              value={preference1}
+              onChange={setPreference1}
+              isRequired
+              hasClear
+            />
+            <Selector
+              label="Preference 2"
+              options={DISTRICT_OPTIONS}
+              value={preference2}
+              onChange={setPreference2}
+              isOptional
+              hasClear
+            />
+            <Selector
+              label="Preference 3"
+              options={DISTRICT_OPTIONS}
+              value={preference3}
+              onChange={setPreference3}
+              isOptional
+              hasClear
+            />
+          </Grid>
+        </Stack>
+        {submitState.status === "error" ? (
+          <Banner
+            status="error"
+            title="Application could not be submitted"
+            description={submitState.message}
+            collapsible={false}
+          />
+        ) : null}
+        <Stack direction="horizontal" gap={2}>
+          <Button
+            label="Submit application"
+            variant="primary"
+            isLoading={submitState.status === "working"}
+            onClick={() => {
+              void submit();
+            }}
+          />
+        </Stack>
+      </Stack>
+    </Panel>
+  );
+}
+
 function CandidatePanel({ user }: { user: SessionUser }) {
   const application = useResource(() => api<ApplicationRecord>("/applications/me"));
   const [downloadState, setDownloadState] = useState<
     { status: "idle" } | { status: "working" } | { status: "error"; message: string }
   >({ status: "idle" });
+  const [payState, setPayState] = useState<
+    { status: "idle" } | { status: "working" } | { status: "error"; message: string }
+  >({ status: "idle" });
+
+  async function pay(applicationId: string): Promise<void> {
+    setPayState({ status: "working" });
+    try {
+      await api(`/applications/${encodeURIComponent(applicationId)}/pay`, {
+        method: "POST"
+      });
+      setPayState({ status: "idle" });
+      application.reload();
+    } catch (error) {
+      setPayState({
+        status: "error",
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
 
   async function download(applicationId: string): Promise<void> {
     setDownloadState({ status: "working" });
@@ -315,12 +518,12 @@ function CandidatePanel({ user }: { user: SessionUser }) {
 
   if (application.state.status === "error" && application.state.statusCode === 404) {
     return (
-      <Panel title="My application" description={`Signed in as ${user.name}.`}>
-        <EmptyState
-          title="No application is linked to this account"
-          description="Submit an application through the candidate API to begin the lifecycle."
-        />
-      </Panel>
+      <StartApplicationPanel
+        user={user}
+        onCreated={() => {
+          application.reload();
+        }}
+      />
     );
   }
 
@@ -438,7 +641,33 @@ function CandidatePanel({ user }: { user: SessionUser }) {
               </Stack>
 
               <Stack gap={3}>
-                <Heading level={3}>Fee ledger</Heading>
+                <Stack
+                  direction="horizontal"
+                  gap={3}
+                  justify="between"
+                  align="center"
+                  wrap="wrap"
+                >
+                  <Heading level={3}>Fee ledger</Heading>
+                  {record.feeStatus === "pending" ? (
+                    <Button
+                      label="Pay exam fee"
+                      variant="primary"
+                      isLoading={payState.status === "working"}
+                      onClick={() => {
+                        void pay(record.id);
+                      }}
+                    />
+                  ) : null}
+                </Stack>
+                {payState.status === "error" ? (
+                  <Banner
+                    status="error"
+                    title="Payment could not be completed"
+                    description={payState.message}
+                    collapsible={false}
+                  />
+                ) : null}
                 {record.payments && record.payments.length > 0 ? (
                   <Table
                     data={record.payments}

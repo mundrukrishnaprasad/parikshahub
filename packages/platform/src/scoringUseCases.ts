@@ -13,6 +13,7 @@ import {
   type RawScore,
   type SheetAnswers
 } from "@parikshahub/domain";
+import { getApplicationsByIds } from "./applicationDirectory.js";
 import { appendEvent } from "./outbox.js";
 
 function parseQuestions(value: unknown): QuestionKey[] {
@@ -126,17 +127,15 @@ export async function latestScores(
 }
 
 export async function candidateInfo(
-  prisma: PrismaClient,
+  _prisma: PrismaClient,
   applicationIds: readonly string[]
 ): Promise<Record<string, CandidateInfo>> {
-  const applications = await prisma.application.findMany({
-    where: { id: { in: [...new Set(applicationIds)] } }
-  });
+  const applications = await getApplicationsByIds(applicationIds);
   const result: Record<string, CandidateInfo> = {};
   for (const application of applications) {
     result[application.id] = {
       applicationId: application.id,
-      dateOfBirth: application.dateOfBirth.toISOString().slice(0, 10),
+      dateOfBirth: application.dateOfBirth.slice(0, 10),
       name: application.name
     };
   }
@@ -420,12 +419,151 @@ export async function checkPublicationReadiness(
   };
 }
 
+export interface RebuildResult {
+  revision: number;
+  candidateCount: number;
+  matches: boolean;
+  rebuilt: boolean;
+}
+
+/**
+ * Scenario 18: delete the materialised merit rows for the latest revision and
+ * rebuild them from scores, answer-key versions and the normalisation version
+ * that produced the published result. The rebuild is exact because it reads
+ * history, not the rows it is replacing.
+ */
+export async function rebuildLatestResultRevision(
+  prisma: PrismaClient,
+  input: { replace?: boolean } = {}
+): Promise<RebuildResult> {
+  const revision = await prisma.resultRevision.findFirst({
+    orderBy: { revision: "desc" },
+    include: { rows: true }
+  });
+  if (!revision) {
+    throw new Error("No result revision has been published");
+  }
+  const normalisationRow = await prisma.normalisation.findUnique({
+    where: { id: revision.normalisationId }
+  });
+  if (!normalisationRow) {
+    throw new Error(`Normalisation ${revision.normalisationId} is missing`);
+  }
+  const normalisation: NormalisationVersion = {
+    id: normalisationRow.id,
+    version: normalisationRow.version,
+    shiftStatistics: normalisationRow.shiftStatistics as unknown as Record<
+      string,
+      { shiftId: string; count: number; mean: number; standardDeviation: number }
+    >,
+    overallMean: normalisationRow.overallMean,
+    overallStandardDeviation: normalisationRow.overallStandardDeviation,
+    computedAt: normalisationRow.computedAt.toISOString(),
+    keyVersionIds: normalisationRow.keyVersionIds as unknown as Record<string, string>,
+    ...(normalisationRow.reason ? { reason: normalisationRow.reason } : {})
+  };
+
+  const keyIds = [...new Set(Object.values(normalisation.keyVersionIds))];
+  const keyRows = await prisma.answerKey.findMany({
+    where: { id: { in: keyIds } }
+  });
+  const keys = new Map<string, AnswerKeyVersion>(
+    keyRows.map((row) => [row.shiftId, toDomainKey(row)])
+  );
+
+  const publishedSheetIds = [...new Set(revision.rows.map((row) => row.sheetId))];
+  const sheetRows = await prisma.sheet.findMany({
+    where: { sheetId: { in: publishedSheetIds } },
+    select: { id: true, sheetId: true }
+  });
+  const dbSheetIdByBusinessId = new Map(
+    sheetRows.map((row) => [row.sheetId, row.id])
+  );
+  const dbSheetIds = [...dbSheetIdByBusinessId.values()];
+  const scoreRows = await prisma.score.findMany({
+    where: {
+      sheetId: { in: dbSheetIds },
+      keyVersionId: { in: keyIds }
+    },
+    include: { sheet: { select: { sheetId: true } } }
+  });
+  const scoreBySheetAndKey = new Map(
+    scoreRows.map((row) => [`${row.sheet.sheetId}:${row.keyVersionId}`, row])
+  );
+
+  const scores: RawScore[] = [];
+  for (const row of revision.rows) {
+    const score = scoreBySheetAndKey.get(`${row.sheetId}:${row.keyVersionId}`);
+    if (!score) {
+      throw new Error(
+        `Missing score for sheet ${row.sheetId} and key ${row.keyVersionId}`
+      );
+    }
+    scores.push(rawScoreFromRow(score));
+  }
+
+  const candidates = await candidateInfo(
+    prisma,
+    revision.rows.map((row) => row.applicationId)
+  );
+  const rebuilt = buildMerit(scores, candidates, normalisation);
+  const published: MeritRow[] = revision.rows.map((row) => ({
+    applicationId: row.applicationId,
+    sheetId: row.sheetId,
+    rank: row.rank,
+    normalisedMarks: row.normalisedMarks,
+    rawMarks: row.rawMarks,
+    wrong: row.wrong,
+    dateOfBirth: row.dateOfBirth.toISOString().slice(0, 10),
+    shiftId: row.shiftId,
+    keyVersionId: row.keyVersionId,
+    normalisationVersionId: row.normalisationVersionId
+  }));
+  const matches = meritMatches(published, rebuilt);
+
+  if (input.replace) {
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.resultRow.deleteMany({ where: { revision: revision.revision } });
+        for (let index = 0; index < rebuilt.length; index += 5_000) {
+          const chunk = rebuilt.slice(index, index + 5_000);
+          await tx.resultRow.createMany({
+            data: chunk.map((row) => ({
+              id: `rr_${revision.revision}_${row.applicationId}`,
+              revision: revision.revision,
+              applicationId: row.applicationId,
+              sheetId: row.sheetId,
+              rank: row.rank,
+              normalisedMarks: row.normalisedMarks,
+              rawMarks: row.rawMarks,
+              wrong: row.wrong,
+              dateOfBirth: new Date(`${row.dateOfBirth}T00:00:00.000Z`),
+              shiftId: row.shiftId,
+              keyVersionId: row.keyVersionId,
+              normalisationVersionId: row.normalisationVersionId
+            }))
+          });
+        }
+      },
+      { maxWait: 15_000, timeout: 180_000 }
+    );
+  }
+
+  return {
+    revision: revision.revision,
+    candidateCount: rebuilt.length,
+    matches,
+    rebuilt: Boolean(input.replace)
+  };
+}
+
 export interface RescoreResult {
   shiftId: string;
   keyVersionId: string;
   scored: number;
   normalisationVersion: number;
   revision?: ResultRevisionSummary;
+  revisionBlockedBy?: string[];
 }
 
 /**
@@ -568,15 +706,23 @@ export async function rescoreShift(
     orderBy: { revision: "desc" }
   });
   let revision: ResultRevisionSummary | undefined;
+  let revisionBlockedBy: string[] | undefined;
   if (hasPublished) {
-    revision = await persistResultRevision(prisma, {
-      reason: input.reason,
-      now: input.now,
-      mode: "revision",
-      normalisation: normalisationResult.normalisation,
-      scores: allScores,
-      keys
-    });
+    // Invariant 6 applies to corrections too: do not publish a revision while
+    // any sheet is unscored or still in human review.
+    const readiness = await checkPublicationReadiness(prisma);
+    if (readiness.ok) {
+      revision = await persistResultRevision(prisma, {
+        reason: input.reason,
+        now: input.now,
+        mode: "revision",
+        normalisation: normalisationResult.normalisation,
+        scores: allScores,
+        keys
+      });
+    } else {
+      revisionBlockedBy = readiness.blockers;
+    }
   }
   return {
     shiftId: input.shiftId,
@@ -585,7 +731,8 @@ export async function rescoreShift(
     normalisationVersion: normalisationResult.normalisation.version,
     nextOffset,
     total,
-    ...(revision ? { revision } : {})
+    ...(revision ? { revision } : {}),
+    ...(revisionBlockedBy ? { revisionBlockedBy } : {})
   };
 }
 

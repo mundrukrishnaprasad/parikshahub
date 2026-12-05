@@ -14,6 +14,7 @@ import {
   type AllocationCentre,
   type AnswerKeyVersion,
   type CandidateInfo,
+  type SeatAssignment,
   type SheetAnswers
 } from "@parikshahub/domain";
 
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
     email: string;
     districtPreferences: string[];
     accessibility: "none" | "ground_floor" | "scribe";
+    shiftId: string;
     photoVersion: number;
     feeStatus: string;
     submittedAt: Date;
@@ -195,6 +197,7 @@ async function main(): Promise<void> {
       email: `candidate${String(index).padStart(4, "0")}@example.test`,
       districtPreferences: preferences,
       accessibility,
+      shiftId: SHIFTS[(index - 1) % SHIFTS.length]!.id,
       photoVersion: 1,
       feeStatus: waived ? "waived" : "paid",
       submittedAt: new Date(Date.UTC(2026, 10, 1, 10, 0, index))
@@ -235,58 +238,73 @@ async function main(): Promise<void> {
     }
   }
 
-  const allocationCandidates: AllocationCandidate[] = applications.map((application) => ({
-    applicationId: application.id,
-    submittedAt: application.submittedAt.toISOString(),
-    districtPreferences: application.districtPreferences,
-    accessibility: application.accessibility
-  }));
-  const allocation = allocateSeats(allocationCandidates, CENTRES, {
-    shiftId: "shift-1",
-    runId: "seed-run-1"
-  });
-  await prisma.allocationRun.upsert({
-    where: { runId: "seed-run-1" },
-    update: {},
-    create: {
-      id: randomUUID(),
-      runId: "seed-run-1",
-      shiftId: "shift-1",
-      reason: "initial",
-      inputHash: allocation.inputHash,
-      assigned: allocation.assignments.length,
-      unallocated: allocation.unallocated.length
-    }
-  });
-  for (const assignment of allocation.assignments) {
-    await prisma.allocation.upsert({
-      where: { applicationId: assignment.applicationId },
-      update: {
-        centreId: assignment.centreId,
-        districtId: assignment.districtId,
-        shiftId: assignment.shiftId,
-        seatNumber: assignment.seatNumber,
-        preferenceRank: assignment.preferenceRank,
-        accessibility: assignment.accessibility,
-        runId: assignment.runId
-      },
+  const allocationCandidatesByShift = new Map<string, AllocationCandidate[]>();
+  for (const shift of SHIFTS) {
+    allocationCandidatesByShift.set(
+      shift.id,
+      applications
+        .filter((application) => application.shiftId === shift.id)
+        .map((application) => ({
+          applicationId: application.id,
+          submittedAt: application.submittedAt.toISOString(),
+          districtPreferences: application.districtPreferences,
+          accessibility: application.accessibility
+        }))
+    );
+  }
+
+  const allAssignments: SeatAssignment[] = [];
+  for (const shift of SHIFTS) {
+    const candidates = allocationCandidatesByShift.get(shift.id) ?? [];
+    const runId = `seed-run-${shift.id}`;
+    const allocation = allocateSeats(candidates, CENTRES, {
+      shiftId: shift.id,
+      runId
+    });
+    allAssignments.push(...allocation.assignments);
+    await prisma.allocationRun.upsert({
+      where: { runId },
+      update: {},
       create: {
         id: randomUUID(),
-        applicationId: assignment.applicationId,
-        centreId: assignment.centreId,
-        districtId: assignment.districtId,
-        shiftId: assignment.shiftId,
-        seatNumber: assignment.seatNumber,
-        preferenceRank: assignment.preferenceRank,
-        accessibility: assignment.accessibility,
-        runId: assignment.runId
+        runId,
+        shiftId: shift.id,
+        reason: "initial",
+        inputHash: allocation.inputHash,
+        assigned: allocation.assignments.length,
+        unallocated: allocation.unallocated.length
       }
     });
+    for (const assignment of allocation.assignments) {
+      await prisma.allocation.upsert({
+        where: { applicationId: assignment.applicationId },
+        update: {
+          centreId: assignment.centreId,
+          districtId: assignment.districtId,
+          shiftId: assignment.shiftId,
+          seatNumber: assignment.seatNumber,
+          preferenceRank: assignment.preferenceRank,
+          accessibility: assignment.accessibility,
+          runId: assignment.runId
+        },
+        create: {
+          id: randomUUID(),
+          applicationId: assignment.applicationId,
+          centreId: assignment.centreId,
+          districtId: assignment.districtId,
+          shiftId: assignment.shiftId,
+          seatNumber: assignment.seatNumber,
+          preferenceRank: assignment.preferenceRank,
+          accessibility: assignment.accessibility,
+          runId: assignment.runId
+        }
+      });
+    }
   }
 
   const cardState = runGeneration(
     planBulkGeneration(
-      allocation.assignments.map((assignment) => ({
+      allAssignments.map((assignment) => ({
         applicationId: assignment.applicationId,
         centreId: assignment.centreId,
         districtId: assignment.districtId,
@@ -297,10 +315,15 @@ async function main(): Promise<void> {
     ),
     { secret: ADMIT_SECRET, now: "2026-12-05T10:00:00.000Z" }
   ).state;
+  const applicationNameById = new Map(
+    applications.map((application) => [application.id, application.name])
+  );
   for (const card of cardState.cards) {
     await prisma.admitCard.upsert({
       where: { applicationId_version: { applicationId: card.applicationId, version: card.version } },
-      update: {},
+      update: {
+        candidateName: applicationNameById.get(card.applicationId) ?? "Candidate"
+      },
       create: {
         id: card.id,
         applicationId: card.applicationId,
@@ -309,6 +332,7 @@ async function main(): Promise<void> {
         centreId: card.centreId,
         districtId: card.districtId,
         shiftId: card.shiftId,
+        candidateName: applicationNameById.get(card.applicationId) ?? "Candidate",
         photoVersion: card.photoVersion,
         objectKey: card.objectKey,
         qrToken: card.qrToken,
@@ -353,8 +377,7 @@ async function main(): Promise<void> {
   const sheets: SheetAnswers[] = [];
   for (let index = 0; index < 90; index += 1) {
     const application = applications[index]!;
-    const shift = SHIFTS[index % SHIFTS.length]!;
-    const key = answerKeys.find((candidate) => candidate.shiftId === shift.id)!;
+    const key = answerKeys.find((candidate) => candidate.shiftId === application.shiftId)!;
     const answers: Record<number, string | null> = {};
     for (const question of key.questions) {
       const roll = rng();
@@ -383,7 +406,7 @@ async function main(): Promise<void> {
         hubId: `hub-${(index % 3) + 1}`,
         batchId: `batch-${Math.floor(index / 30) + 1}`,
         applicationId: application.id,
-        shiftId: shift.id,
+        shiftId: application.shiftId,
         imageKey,
         checksum: sheetChecksum(sheetId, imageKey),
         answers,
@@ -394,7 +417,7 @@ async function main(): Promise<void> {
     sheets.push({
       sheetId,
       applicationId: application.id,
-      shiftId: shift.id,
+      shiftId: application.shiftId,
       imageKey,
       answers
     });
@@ -497,7 +520,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `[seed] ${applications.length} applications, ${allocation.assignments.length} allocations, ${scores.length} scores, ${merit.length} result rows`
+    `[seed] ${applications.length} applications, ${allAssignments.length} allocations, ${scores.length} scores, ${merit.length} result rows`
   );
 }
 

@@ -7,6 +7,11 @@ import {
   type Channel
 } from "@parikshahub/domain";
 import { QUEUES } from "@parikshahub/shared";
+import {
+  getApplication,
+  listApplicationIds
+} from "./applicationDirectory.js";
+import { listTopResultRows } from "./scoringDirectory.js";
 import { env } from "./config.js";
 import { appendEvent } from "./outbox.js";
 import { isUniqueViolation } from "./prismaErrors.js";
@@ -60,14 +65,7 @@ export async function createNotificationCampaign(
   }
 ): Promise<CampaignResult> {
   const channels = input.channels ?? ["sms"];
-  const recipients =
-    input.applicationIds ??
-    (
-      await prisma.application.findMany({
-        select: { id: true },
-        orderBy: { id: "asc" }
-      })
-    ).map((application) => application.id);
+  const recipients = input.applicationIds ?? (await listApplicationIds());
   let created = 0;
   let duplicates = 0;
   for (const channel of channels) {
@@ -89,7 +87,8 @@ export async function createNotificationCampaign(
           revision: input.revision,
           dedupeKey: key,
           status: "pending",
-          attempts: 0
+          attempts: 0,
+          nextAttemptAt: new Date(input.now)
         }
       });
       created += 1;
@@ -143,7 +142,8 @@ export async function createSingleNotification(
         revision: input.revision,
         dedupeKey: key,
         status: "pending",
-        attempts: 0
+        attempts: 0,
+        nextAttemptAt: new Date(input.now)
       }
     });
   } catch (error) {
@@ -191,9 +191,7 @@ export async function deliverNotification(
     return { status: "failed" };
   }
 
-  const application = await prisma.application.findUnique({
-    where: { id: notification.applicationId }
-  });
+  const application = await getApplication(notification.applicationId);
   const channel = notification.channel as Channel;
   const response = await fetch(`${env.SIMULATOR_URL}${vendorPath(channel)}`, {
     method: "POST",
@@ -263,7 +261,8 @@ export async function deliverNotification(
             revision: notification.revision,
             dedupeKey: fallbackKey,
             status: "pending",
-            attempts: 0
+            attempts: 0,
+            nextAttemptAt: new Date(input.now)
           }
         });
         await enqueueNotification(
@@ -283,10 +282,47 @@ export async function deliverNotification(
     if (channel === "whatsapp" && notification.attempts + 1 < 6) {
       await prisma.notification.update({
         where: { id: notification.id },
-        data: { status: "pending" }
+        data: {
+          status: "pending",
+          nextAttemptAt: new Date(input.now)
+        }
       });
       await enqueueNotification(bus, notification.id, notification.id, input.now);
       return { status: "dropped", vendorMessageId: body.messageId };
+    }
+    if (channel === "whatsapp") {
+      // WhatsApp exhausted its retries; SMS is the last channel that still
+      // guarantees the candidate is reached.
+      const fallbackKey = makeDedupeKey(
+        notification.applicationId,
+        "sms",
+        notification.template,
+        notification.revision
+      );
+      const existing = await prisma.notification.findUnique({
+        where: { dedupeKey: fallbackKey }
+      });
+      if (!existing) {
+        const fallback = await prisma.notification.create({
+          data: {
+            id: `ntf_${randomUUID()}`,
+            applicationId: notification.applicationId,
+            channel: "sms",
+            template: notification.template,
+            revision: notification.revision,
+            dedupeKey: fallbackKey,
+            status: "pending",
+            attempts: 0,
+            nextAttemptAt: new Date(input.now)
+          }
+        });
+        await enqueueNotification(bus, fallback.id, notification.id, input.now);
+        return {
+          status: "dropped",
+          fallbackCreated: true,
+          vendorMessageId: body.messageId
+        };
+      }
     }
     return { status: "dropped", vendorMessageId: body.messageId };
   }
@@ -316,6 +352,138 @@ export async function deliverNotification(
     }
   });
   return { status: "sent", vendorMessageId: body.messageId };
+}
+
+export interface NotificationReceiptResult {
+  matched: boolean;
+  notificationId?: string;
+  status?: "delivered" | "failed";
+  fallbackCreated?: boolean;
+}
+
+/**
+ * WhatsApp (and other asynchronous vendors) report delivery after the send
+ * call has already returned. The receipt is matched by vendor message id, so a
+ * late receipt still corrects the row even if the notification service
+ * restarted or the queue retried the send.
+ */
+export async function handleNotificationReceipt(
+  prisma: PrismaClient,
+  bus: EventBus,
+  input: {
+    vendorMessageId: string;
+    status: "delivered" | "failed";
+    occurredAt?: string;
+    reason?: string;
+    now: string;
+  }
+): Promise<NotificationReceiptResult> {
+  const notification = await prisma.notification.findFirst({
+    where: { vendorMessageId: input.vendorMessageId }
+  });
+  if (!notification) {
+    return { matched: false };
+  }
+
+  if (input.status === "delivered") {
+    if (notification.status !== "delivered") {
+      await prisma.notification.update({
+        where: { id: notification.id },
+        data: {
+          status: "delivered",
+          deliveredAt: new Date(input.occurredAt ?? input.now),
+          failureReason: null
+        }
+      });
+      await appendEvent(prisma, {
+        type: "notification.delivered",
+        producer: "notifications",
+        correlationId: notification.id,
+        occurredAt: input.now,
+        payload: {
+          notificationId: notification.id,
+          applicationId: notification.applicationId,
+          channel: notification.channel,
+          template: notification.template,
+          vendorMessageId: input.vendorMessageId,
+          deliveredAt: input.occurredAt ?? input.now
+        }
+      });
+    }
+    return {
+      matched: true,
+      notificationId: notification.id,
+      status: "delivered"
+    };
+  }
+
+  if (notification.status === "failed") {
+    return {
+      matched: true,
+      notificationId: notification.id,
+      status: "failed"
+    };
+  }
+
+  await prisma.notification.update({
+    where: { id: notification.id },
+    data: {
+      status: "failed",
+      failureReason: input.reason ?? "vendor_receipt_failed"
+    }
+  });
+  await appendEvent(prisma, {
+    type: "notification.failed",
+    producer: "notifications",
+    correlationId: notification.id,
+    occurredAt: input.now,
+    payload: {
+      notificationId: notification.id,
+      applicationId: notification.applicationId,
+      channel: notification.channel,
+      reason: input.reason ?? "vendor_receipt_failed",
+      attempt: notification.attempts,
+      vendorMessageId: input.vendorMessageId,
+      template: notification.template
+    }
+  });
+
+  let fallbackCreated = false;
+  if (notification.channel !== "sms") {
+    const fallbackKey = makeDedupeKey(
+      notification.applicationId,
+      "sms",
+      notification.template,
+      notification.revision
+    );
+    const existing = await prisma.notification.findUnique({
+      where: { dedupeKey: fallbackKey }
+    });
+    if (!existing) {
+      const fallback = await prisma.notification.create({
+        data: {
+          id: `ntf_${randomUUID()}`,
+          applicationId: notification.applicationId,
+          channel: "sms",
+          template: notification.template,
+          revision: notification.revision,
+          dedupeKey: fallbackKey,
+          status: "pending",
+          attempts: 0,
+          nextAttemptAt: new Date(input.now)
+        }
+      });
+      await enqueueNotification(bus, fallback.id, notification.id, input.now);
+      fallbackCreated = true;
+    }
+  }
+
+  return {
+    matched: true,
+    notificationId: notification.id,
+    status: "failed",
+    ...(fallbackCreated ? { fallbackCreated } : {})
+  };
 }
 
 export async function deliverDepartmentNotification(
@@ -406,11 +574,7 @@ export async function createDepartmentCampaign(
   const departments = await prisma.department.findMany({
     include: { posts: true }
   });
-  const rows = await prisma.resultRow.findMany({
-    where: { revision: input.revision },
-    orderBy: { rank: "asc" },
-    take: 200
-  });
+  const rows = await listTopResultRows(input.revision, 200);
   let created = 0;
   for (const department of departments) {
     for (const post of department.posts) {
@@ -454,4 +618,45 @@ export async function createDepartmentCampaign(
     }
   }
   return { created, departments: departments.length };
+}
+
+/**
+ * Recovers notifications that were created but whose queue job was never
+ * published, and notifications whose queue retries were exhausted. The row is
+ * leased by moving nextAttemptAt forward before the enqueue, so a crash between
+ * the two only delays the retry; it never loses the notification.
+ */
+export async function sweepPendingNotifications(
+  prisma: PrismaClient,
+  bus: EventBus,
+  input: { now: string; limit?: number }
+): Promise<number> {
+  const nowDate = new Date(input.now);
+  const due = await prisma.notification.findMany({
+    where: { status: "pending", nextAttemptAt: { lte: nowDate } },
+    orderBy: { nextAttemptAt: "asc" },
+    take: input.limit ?? 100
+  });
+  let enqueued = 0;
+  for (const notification of due) {
+    const leased = await prisma.notification.updateMany({
+      where: {
+        id: notification.id,
+        status: "pending",
+        nextAttemptAt: { lte: nowDate }
+      },
+      data: { nextAttemptAt: new Date(nowDate.getTime() + 15_000) }
+    });
+    if (leased.count === 0) {
+      continue;
+    }
+    await enqueueNotification(
+      bus,
+      notification.id,
+      `notification_sweep_${notification.id}`,
+      input.now
+    );
+    enqueued += 1;
+  }
+  return enqueued;
 }

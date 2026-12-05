@@ -51,6 +51,7 @@ export const EVENT_TYPES = [
   "result.revised",
   "notification.requested",
   "notification.sent",
+  "notification.delivered",
   "notification.failed",
   "department.notification.requested",
   "department.notification.delivered",
@@ -227,12 +228,22 @@ export type EventPayloads = {
     vendorMessageId: string;
     sentAt: string;
   };
+  "notification.delivered": {
+    notificationId: string;
+    applicationId: string;
+    channel: string;
+    template: string;
+    vendorMessageId: string;
+    deliveredAt: string;
+  };
   "notification.failed": {
     notificationId: string;
     applicationId: string;
     channel: string;
     reason: string;
     attempt: number;
+    vendorMessageId?: string;
+    template?: string;
   };
   "department.notification.requested": {
     notificationId: string;

@@ -18,6 +18,7 @@ import {
   correlationMiddleware,
   env,
   errorHandler,
+  getPayment,
   HttpError,
   internalJson,
   internalOnly,
@@ -25,6 +26,7 @@ import {
   parsePagination,
   persistResultRevision,
   prismaInboxRepository,
+  rebuildLatestResultRevision,
   requireRoles,
   rescoreShift,
   scoreOneSheet,
@@ -91,6 +93,10 @@ const AnnounceSchema = z.object({
 
 const PublishSchema = z.object({
   reason: z.string().min(3).default("Results published")
+});
+
+const RebuildSchema = z.object({
+  replace: z.boolean().default(true)
 });
 
 const ReviewSchema = z.object({
@@ -484,6 +490,67 @@ export function createScoringApp(context: ScoringContext): express.Express {
     })
   );
 
+  // The notifications service reads result recipients through this endpoint.
+  // It never opens the scoring tables directly, and the page size keeps a
+  // nine-lakh-candidate result set from becoming one giant response.
+  app.get(
+    "/internal/results/:revision/recipients",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const revision = Number(request.params.revision);
+      if (!Number.isInteger(revision) || revision <= 0) {
+        throw new HttpError(400, "invalid_revision", "Revision must be a positive integer");
+      }
+      const page = Math.max(1, Number(request.query.page ?? 1) || 1);
+      const pageSize = Math.min(
+        10_000,
+        Math.max(1, Number(request.query.pageSize ?? 5_000) || 5_000)
+      );
+      const where = { revision };
+      const [rows, total] = await Promise.all([
+        context.prisma.resultRow.findMany({
+          where,
+          select: { applicationId: true },
+          orderBy: { applicationId: "asc" },
+          skip: (page - 1) * pageSize,
+          take: pageSize
+        }),
+        context.prisma.resultRow.count({ where })
+      ]);
+      response.json({
+        items: rows.map((row) => row.applicationId),
+        total,
+        page,
+        pageSize
+      });
+    })
+  );
+  app.get(
+    "/internal/results/:revision/top",
+    internalOnly(env.INTERNAL_TOKEN),
+    asyncHandler(async (request, response) => {
+      const revision = Number(request.params.revision);
+      if (!Number.isInteger(revision) || revision <= 0) {
+        throw new HttpError(400, "invalid_revision", "Revision must be a positive integer");
+      }
+      const limit = Math.min(
+        1_000,
+        Math.max(1, Number(request.query.limit ?? 200) || 200)
+      );
+      const where = { revision };
+      const [rows, total] = await Promise.all([
+        context.prisma.resultRow.findMany({
+          where,
+          select: { applicationId: true, rank: true },
+          orderBy: { rank: "asc" },
+          take: limit
+        }),
+        context.prisma.resultRow.count({ where })
+      ]);
+      response.json({ items: rows, total });
+    })
+  );
+
   app.use(authMiddleware(env.AUTH_SECRET));
 
   app.get(
@@ -847,6 +914,17 @@ export function createScoringApp(context: ScoringContext): express.Express {
       response.status(revision.created ? 201 : 200).json({ revision, readiness });
     })
   );
+  app.post(
+    "/results/rebuild",
+    requireRoles("controller", "admin"),
+    asyncHandler(async (request, response) => {
+      const body = RebuildSchema.parse(request.body ?? {});
+      const result = await rebuildLatestResultRevision(context.prisma, {
+        replace: body.replace
+      });
+      response.status(result.matches ? 200 : 409).json(result);
+    })
+  );
   app.get(
     "/results/rankings",
     requireRoles("controller", "admin", "finance"),
@@ -1016,9 +1094,7 @@ export function createScoringApp(context: ScoringContext): express.Express {
       if (actor.role === "candidate" && actor.sub !== body.applicationId) {
         throw new HttpError(403, "forbidden", "Candidates may only file their own objection");
       }
-      const payment = await context.prisma.feePayment.findUnique({
-        where: { id: body.paymentId }
-      });
+      const payment = await getPayment(body.paymentId);
       if (
         !payment ||
         payment.applicationId !== body.applicationId ||

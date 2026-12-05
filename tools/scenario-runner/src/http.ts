@@ -644,57 +644,94 @@ const scenario1: ScenarioDefinition = {
 
 const scenario2: ScenarioDefinition = {
   id: 2,
-  name: "Live allocation is deterministic, capacity-safe and preference-safe",
+  name: "Live allocation is deterministic, capacity-safe and preference-safe across all shifts",
   async run(helpers) {
     const admin = await adminToken();
-    // The platform allocates each candidate once; re-running the same shift is
-    // the meaningful determinism check. A new shift would collide with the
-    // existing allocation and with the one-allocation-per-candidate invariant.
-    const shiftId = "shift-1";
+    const shiftIds = ["shift-1", "shift-2", "shift-3"];
+    const perShift: Array<{
+      shiftId: string;
+      first: AllocationRunResponse;
+      firstRows: AllocationRow[];
+      secondRows: AllocationRow[];
+    }> = [];
 
-    const first = must(
-      await request<AllocationRunResponse>(`${GATEWAY}/allocations/run`, {
-        method: "POST",
-        token: admin,
-        body: { shiftId, reason: "initial" }
-      }),
-      "run allocation"
-    );
-    const firstRows = await fetchAll<AllocationRow>(
-      `/allocations?shiftId=${encodeURIComponent(shiftId)}`,
-      admin,
-      "read first allocation"
-    );
+    for (const shiftId of shiftIds) {
+      const first = must(
+        await request<AllocationRunResponse>(`${GATEWAY}/allocations/run`, {
+          method: "POST",
+          token: admin,
+          body: { shiftId, reason: "initial" }
+        }),
+        `run allocation for ${shiftId}`
+      );
+      const firstRows = await fetchAll<AllocationRow>(
+        `/allocations?shiftId=${encodeURIComponent(shiftId)}`,
+        admin,
+        `read first allocation for ${shiftId}`
+      );
 
-    const second = must(
-      await request<AllocationRunResponse>(`${GATEWAY}/allocations/run`, {
-        method: "POST",
-        token: admin,
-        body: { shiftId, reason: "rerun" }
-      }),
-      "rerun allocation"
-    );
-    const secondRows = await fetchAll<AllocationRow>(
-      `/allocations?shiftId=${encodeURIComponent(shiftId)}`,
-      admin,
-      "read second allocation"
-    );
+      const second = must(
+        await request<AllocationRunResponse>(`${GATEWAY}/allocations/run`, {
+          method: "POST",
+          token: admin,
+          body: { shiftId, reason: "rerun" }
+        }),
+        `rerun allocation for ${shiftId}`
+      );
+      const secondRows = await fetchAll<AllocationRow>(
+        `/allocations?shiftId=${encodeURIComponent(shiftId)}`,
+        admin,
+        `read second allocation for ${shiftId}`
+      );
 
-    helpers.expect("at least one candidate is allocated", first.assigned > 0, String(first.assigned));
-    helpers.expectEqual("both runs allocate the same count", second.assigned, first.assigned);
-    helpers.expectEqual("the input hash is stable", second.inputHash, first.inputHash);
-    helpers.expectEqual("row counts match the summary", secondRows.length, second.assigned);
+      helpers.expect(
+        `${shiftId} allocates candidates`,
+        first.assigned > 0,
+        String(first.assigned)
+      );
+      helpers.expectEqual(
+        `${shiftId} allocates the same count on rerun`,
+        second.assigned,
+        first.assigned
+      );
+      helpers.expectEqual(
+        `${shiftId} keeps a stable input hash`,
+        second.inputHash,
+        first.inputHash
+      );
+      helpers.expectEqual(
+        `${shiftId} row count matches the summary`,
+        secondRows.length,
+        second.assigned
+      );
 
-    const seatMap = (rows: readonly AllocationRow[]): string =>
-      rows
-        .map((row) => `${row.applicationId}:${row.centreId}:${row.seatNumber}`)
-        .sort()
-        .join("|");
-    helpers.expect("every candidate keeps the same seat", seatMap(firstRows) === seatMap(secondRows));
+      const seatMap = (rows: readonly AllocationRow[]): string =>
+        rows
+          .map((row) => `${row.applicationId}:${row.centreId}:${row.seatNumber}`)
+          .sort()
+          .join("|");
+      helpers.expect(
+        `${shiftId} keeps every candidate in the same seat`,
+        seatMap(firstRows) === seatMap(secondRows)
+      );
+      helpers.expectEqual(
+        `${shiftId} does not allocate a candidate twice`,
+        new Set(secondRows.map((row) => row.applicationId)).size,
+        secondRows.length
+      );
+      perShift.push({ shiftId, first, firstRows, secondRows });
+    }
+
+    const allRows = perShift.flatMap((entry) => entry.secondRows);
     helpers.expectEqual(
-      "no candidate is allocated twice",
-      new Set(secondRows.map((row) => row.applicationId)).size,
-      secondRows.length
+      "all seeded candidates are allocated across the three shifts",
+      allRows.length,
+      120
+    );
+    helpers.expectEqual(
+      "no candidate is allocated to more than one shift",
+      new Set(allRows.map((row) => row.applicationId)).size,
+      allRows.length
     );
 
     const centres = must(
@@ -702,19 +739,25 @@ const scenario2: ScenarioDefinition = {
       "read centres"
     ).items;
     const seats = new Map(centres.map((centre) => [centre.id, centre]));
-    const perCentre = new Map<string, number>();
-    for (const row of secondRows) {
-      perCentre.set(row.centreId, (perCentre.get(row.centreId) ?? 0) + 1);
+    for (const entry of perShift) {
+      const perCentre = new Map<string, number>();
+      for (const row of entry.secondRows) {
+        perCentre.set(row.centreId, (perCentre.get(row.centreId) ?? 0) + 1);
+      }
+      const overfilled = [...perCentre.entries()].filter(([centreId, count]) => {
+        const centre = seats.get(centreId);
+        return !centre || centre.cancelled || count > centre.seats;
+      });
+      helpers.expectEqual(
+        `${entry.shiftId} does not overfill or use a cancelled centre`,
+        overfilled.length,
+        0
+      );
+      helpers.expect(
+        `${entry.shiftId} gives every allocation a valid preference rank`,
+        entry.secondRows.every((row) => row.preferenceRank >= 1 && row.preferenceRank <= 3)
+      );
     }
-    const overfilled = [...perCentre.entries()].filter(([centreId, count]) => {
-      const centre = seats.get(centreId);
-      return !centre || centre.cancelled || count > centre.seats;
-    });
-    helpers.expectEqual("no centre is overfilled or cancelled", overfilled.length, 0);
-    helpers.expect(
-      "every allocation has a valid preference rank",
-      secondRows.every((row) => row.preferenceRank >= 1 && row.preferenceRank <= 3)
-    );
     return helpers.snapshot();
   }
 };
@@ -728,9 +771,11 @@ const scenario4: ScenarioDefinition = {
   name: "Live bulk admit-card queue completes, versions and invalidates old cards",
   async run(helpers) {
     const admin = await adminToken();
+    // The seed assigns candidates to three shifts; this batch is explicitly for
+    // shift-1, so pick candidates whose application row belongs to that shift.
     const applicationIds = Array.from(
       { length: 12 },
-      (_, index) => `app_${String(index + 1).padStart(4, "0")}`
+      (_, index) => `app_${String(index * 3 + 1).padStart(4, "0")}`
     );
     const before = new Map<string, CardStatus>();
     for (const applicationId of applicationIds) {
@@ -1558,6 +1603,69 @@ const scenario16: ScenarioDefinition = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Scenario 18 - rebuild the merit list from history                          */
+/* -------------------------------------------------------------------------- */
+
+interface RankingRow {
+  applicationId: string;
+  rank: number;
+  normalisedMarks: number;
+}
+
+interface RankingsResponse {
+  revision: number;
+  announcedAt: string;
+  items: RankingRow[];
+}
+
+const scenario18: ScenarioDefinition = {
+  id: 18,
+  name: "Live merit list rebuilds from history and matches the published revision",
+  async run(helpers) {
+    const admin = await adminToken();
+    const before = must(
+      await request<RankingsResponse>(`${GATEWAY}/results/rankings?limit=20`, {
+        token: admin
+      }),
+      "read rankings before rebuild"
+    );
+    helpers.expect("a published revision exists", Number.isInteger(before.revision));
+
+    const rebuilt = must(
+      await request<{
+        revision: number;
+        candidateCount: number;
+        matches: boolean;
+        rebuilt: boolean;
+      }>(`${GATEWAY}/results/rebuild`, {
+        method: "POST",
+        token: admin,
+        body: { replace: true }
+      }),
+      "rebuild the merit list"
+    );
+    helpers.expectEqual("the rebuild targets the published revision", rebuilt.revision, before.revision);
+    helpers.expectEqual("the rebuilt merit matches history exactly", rebuilt.matches, true);
+    helpers.expectEqual("the materialised rows were replaced", rebuilt.rebuilt, true);
+
+    const after = must(
+      await request<RankingsResponse>(`${GATEWAY}/results/rankings?limit=20`, {
+        token: admin
+      }),
+      "read rankings after rebuild"
+    );
+    helpers.expectEqual("the revision did not change", after.revision, before.revision);
+    helpers.expectEqual("the candidate count did not change", after.items.length, before.items.length);
+    helpers.expectEqual(
+      "the top of the merit list is identical",
+      JSON.stringify(after.items.map((row) => [row.applicationId, row.rank, row.normalisedMarks])),
+      JSON.stringify(before.items.map((row) => [row.applicationId, row.rank, row.normalisedMarks]))
+    );
+    return helpers.snapshot();
+  }
+};
+
+/* -------------------------------------------------------------------------- */
 
 export const httpScenarios: ScenarioDefinition[] = [
   scenario1,
@@ -1571,6 +1679,7 @@ export const httpScenarios: ScenarioDefinition[] = [
   scenario13,
   scenario15,
   scenario16,
+  scenario18,
   // Allocation reruns for a whole shift and queues fresh admit cards, so it
   // runs last to avoid overlapping the card-focused scenarios above.
   scenario2

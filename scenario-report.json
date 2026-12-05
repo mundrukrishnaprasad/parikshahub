@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-05T08:25:38.656Z",
+  "generatedAt": "2026-12-05T16:17:01.696Z",
   "mode": "all",
-  "passed": 30,
+  "passed": 31,
   "failed": 0,
   "outcomes": [
     {
@@ -9,7 +9,7 @@
       "name": "Payment timeout, duplicate success callback and late callback",
       "mode": "memory",
       "ok": true,
-      "durationMs": 2,
+      "durationMs": 7,
       "checks": [
         {
           "name": "first callback accepted",
@@ -58,7 +58,7 @@
       "name": "Live payment callbacks, duplicate objection payments and refund replay",
       "mode": "http",
       "ok": true,
-      "durationMs": 865,
+      "durationMs": 594,
       "checks": [
         {
           "name": "first success is accepted",
@@ -95,7 +95,7 @@
         {
           "name": "an upheld objection creates a refund",
           "ok": true,
-          "detail": "ref_obj_ed3a4b7c-def9-4be4-a3dd-cf5fb3c2e3de"
+          "detail": "ref_obj_98a6ad89-0e44-494a-94f8-35b21fa81dea"
         },
         {
           "name": "resolving again does not refund again",
@@ -128,7 +128,7 @@
       "name": "Allocation of 6,000 candidates is capacity-safe and deterministic",
       "mode": "memory",
       "ok": true,
-      "durationMs": 370,
+      "durationMs": 441,
       "checks": [
         {
           "name": "allocation invariants hold",
@@ -159,42 +159,116 @@
     },
     {
       "id": 2,
-      "name": "Live allocation is deterministic, capacity-safe and preference-safe",
+      "name": "Live allocation is deterministic, capacity-safe and preference-safe across all shifts",
       "mode": "http",
       "ok": true,
-      "durationMs": 419,
+      "durationMs": 429,
       "checks": [
         {
-          "name": "at least one candidate is allocated",
+          "name": "shift-1 allocates candidates",
           "ok": true,
-          "detail": "188"
+          "detail": "40"
         },
         {
-          "name": "both runs allocate the same count",
+          "name": "shift-1 allocates the same count on rerun",
           "ok": true
         },
         {
-          "name": "the input hash is stable",
+          "name": "shift-1 keeps a stable input hash",
           "ok": true
         },
         {
-          "name": "row counts match the summary",
+          "name": "shift-1 row count matches the summary",
           "ok": true
         },
         {
-          "name": "every candidate keeps the same seat",
+          "name": "shift-1 keeps every candidate in the same seat",
           "ok": true
         },
         {
-          "name": "no candidate is allocated twice",
+          "name": "shift-1 does not allocate a candidate twice",
           "ok": true
         },
         {
-          "name": "no centre is overfilled or cancelled",
+          "name": "shift-2 allocates candidates",
+          "ok": true,
+          "detail": "40"
+        },
+        {
+          "name": "shift-2 allocates the same count on rerun",
           "ok": true
         },
         {
-          "name": "every allocation has a valid preference rank",
+          "name": "shift-2 keeps a stable input hash",
+          "ok": true
+        },
+        {
+          "name": "shift-2 row count matches the summary",
+          "ok": true
+        },
+        {
+          "name": "shift-2 keeps every candidate in the same seat",
+          "ok": true
+        },
+        {
+          "name": "shift-2 does not allocate a candidate twice",
+          "ok": true
+        },
+        {
+          "name": "shift-3 allocates candidates",
+          "ok": true,
+          "detail": "40"
+        },
+        {
+          "name": "shift-3 allocates the same count on rerun",
+          "ok": true
+        },
+        {
+          "name": "shift-3 keeps a stable input hash",
+          "ok": true
+        },
+        {
+          "name": "shift-3 row count matches the summary",
+          "ok": true
+        },
+        {
+          "name": "shift-3 keeps every candidate in the same seat",
+          "ok": true
+        },
+        {
+          "name": "shift-3 does not allocate a candidate twice",
+          "ok": true
+        },
+        {
+          "name": "all seeded candidates are allocated across the three shifts",
+          "ok": true
+        },
+        {
+          "name": "no candidate is allocated to more than one shift",
+          "ok": true
+        },
+        {
+          "name": "shift-1 does not overfill or use a cancelled centre",
+          "ok": true
+        },
+        {
+          "name": "shift-1 gives every allocation a valid preference rank",
+          "ok": true
+        },
+        {
+          "name": "shift-2 does not overfill or use a cancelled centre",
+          "ok": true
+        },
+        {
+          "name": "shift-2 gives every allocation a valid preference rank",
+          "ok": true
+        },
+        {
+          "name": "shift-3 does not overfill or use a cancelled centre",
+          "ok": true
+        },
+        {
+          "name": "shift-3 gives every allocation a valid preference rank",
           "ok": true
         }
       ]
@@ -204,7 +278,7 @@
       "name": "Centre cancellation moves only its candidates and invalidates old cards",
       "mode": "memory",
       "ok": true,
-      "durationMs": 1703,
+      "durationMs": 595,
       "checks": [
         {
           "name": "affected candidates exist",
@@ -245,7 +319,7 @@
       "name": "Admit card generation resumes after a killed worker without gaps",
       "mode": "memory",
       "ok": true,
-      "durationMs": 91,
+      "durationMs": 85,
       "checks": [
         {
           "name": "worker was killed",
@@ -282,7 +356,7 @@
       "name": "Live bulk admit-card queue completes, versions and invalidates old cards",
       "mode": "http",
       "ok": true,
-      "durationMs": 1701,
+      "durationMs": 1401,
       "checks": [
         {
           "name": "the seed has usable admit cards",
@@ -301,43 +375,11 @@
           "ok": true
         },
         {
-          "name": "app_0002 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0002 has no duplicate versions",
-          "ok": true
-        },
-        {
-          "name": "app_0003 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0003 has no duplicate versions",
-          "ok": true
-        },
-        {
           "name": "app_0004 advances one version",
           "ok": true
         },
         {
           "name": "app_0004 has no duplicate versions",
-          "ok": true
-        },
-        {
-          "name": "app_0005 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0005 has no duplicate versions",
-          "ok": true
-        },
-        {
-          "name": "app_0006 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0006 has no duplicate versions",
           "ok": true
         },
         {
@@ -349,22 +391,6 @@
           "ok": true
         },
         {
-          "name": "app_0008 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0008 has no duplicate versions",
-          "ok": true
-        },
-        {
-          "name": "app_0009 advances one version",
-          "ok": true
-        },
-        {
-          "name": "app_0009 has no duplicate versions",
-          "ok": true
-        },
-        {
           "name": "app_0010 advances one version",
           "ok": true
         },
@@ -373,19 +399,67 @@
           "ok": true
         },
         {
-          "name": "app_0011 advances one version",
+          "name": "app_0013 advances one version",
           "ok": true
         },
         {
-          "name": "app_0011 has no duplicate versions",
+          "name": "app_0013 has no duplicate versions",
           "ok": true
         },
         {
-          "name": "app_0012 advances one version",
+          "name": "app_0016 advances one version",
           "ok": true
         },
         {
-          "name": "app_0012 has no duplicate versions",
+          "name": "app_0016 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0019 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0019 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0022 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0022 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0025 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0025 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0028 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0028 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0031 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0031 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0034 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0034 has no duplicate versions",
           "ok": true
         },
         {
@@ -408,7 +482,7 @@
       "name": "Photo update regenerates one card ahead of bulk work",
       "mode": "memory",
       "ok": true,
-      "durationMs": 5,
+      "durationMs": 16,
       "checks": [
         {
           "name": "photo update has urgent priority",
@@ -445,7 +519,7 @@
       "name": "Live photo update regenerates the card and invalidates the old QR",
       "mode": "http",
       "ok": true,
-      "durationMs": 667,
+      "durationMs": 419,
       "checks": [
         {
           "name": "the candidate already has a card",
@@ -454,12 +528,12 @@
         {
           "name": "the photo version increments",
           "ok": true,
-          "detail": "5"
+          "detail": "2"
         },
         {
           "name": "the card carries the new photo version",
           "ok": true,
-          "detail": "5/5"
+          "detail": "2/2"
         },
         {
           "name": "the new card verifies",
@@ -476,7 +550,7 @@
       "name": "Thousands of status reads during generation stay consistent",
       "mode": "memory",
       "ok": true,
-      "durationMs": 32,
+      "durationMs": 23,
       "checks": [
         {
           "name": "ready and queued reads both occurred",
@@ -497,7 +571,7 @@
       "name": "Live status reads stay coherent across repeated and concurrent calls",
       "mode": "http",
       "ok": true,
-      "durationMs": 16703,
+      "durationMs": 15357,
       "checks": [
         {
           "name": "no status request failed",
@@ -523,7 +597,7 @@
       "name": "Interrupted upload resumes and a duplicate batch is idempotent",
       "mode": "memory",
       "ok": true,
-      "durationMs": 5,
+      "durationMs": 12,
       "checks": [
         {
           "name": "replayed index 30 is a duplicate",
@@ -588,7 +662,7 @@
       "name": "Live upload resumes after a partial chunk and replays idempotently",
       "mode": "http",
       "ok": true,
-      "durationMs": 436,
+      "durationMs": 210,
       "checks": [
         {
           "name": "the first chunk is accepted",
@@ -637,7 +711,7 @@
       "name": "3,000 unreadable sheets are reviewed while the rest scores",
       "mode": "memory",
       "ok": true,
-      "durationMs": 1144,
+      "durationMs": 974,
       "checks": [
         {
           "name": "everything was ingested",
@@ -662,7 +736,7 @@
       "name": "Live corrupt ingest is isolated and manual review restores the sheet",
       "mode": "http",
       "ok": true,
-      "durationMs": 377,
+      "durationMs": 308,
       "checks": [
         {
           "name": "the batch is complete",
@@ -699,7 +773,7 @@
       "name": "12,000 objections are paid once and upheld refunds happen once",
       "mode": "memory",
       "ok": true,
-      "durationMs": 35557,
+      "durationMs": 11625,
       "checks": [
         {
           "name": "all objections were accepted",
@@ -728,7 +802,7 @@
       "name": "Revised key changes four questions, rescores and explains marks",
       "mode": "memory",
       "ok": true,
-      "durationMs": 59,
+      "durationMs": 46,
       "checks": [
         {
           "name": "all sheets were rescored",
@@ -771,7 +845,7 @@
       "name": "Live key revision rescores every sheet and changes marks consistently",
       "mode": "http",
       "ok": true,
-      "durationMs": 1017,
+      "durationMs": 800,
       "checks": [
         {
           "name": "the key starts at version 1",
@@ -817,7 +891,7 @@
       "name": "A scoring worker crash mid-rescore resumes without duplicates",
       "mode": "memory",
       "ok": true,
-      "durationMs": 87,
+      "durationMs": 57,
       "checks": [
         {
           "name": "partial run produced 900 scores",
@@ -842,7 +916,7 @@
       "name": "Results go live at the announced minute for every reader",
       "mode": "memory",
       "ok": true,
-      "durationMs": 3,
+      "durationMs": 2,
       "checks": [
         {
           "name": "publication before the announced minute is refused",
@@ -871,7 +945,7 @@
       "name": "Live results are hidden before the announced minute and visible exactly at it",
       "mode": "http",
       "ok": true,
-      "durationMs": 295,
+      "durationMs": 129,
       "checks": [
         {
           "name": "a result revision exists",
@@ -912,7 +986,7 @@
       "name": "9,000 SMS at 100/s with 2% drops reach everyone exactly once",
       "mode": "memory",
       "ok": true,
-      "durationMs": 615,
+      "durationMs": 402,
       "checks": [
         {
           "name": "SMS campaign respects 100 messages per second",
@@ -951,7 +1025,7 @@
       "name": "Live SMS drop falls back to WhatsApp and every candidate is reached",
       "mode": "http",
       "ok": true,
-      "durationMs": 1984,
+      "durationMs": 901,
       "checks": [
         {
           "name": "the campaign reaches every recipient",
@@ -986,7 +1060,7 @@
       "name": "Corrected normalisation publishes a revision and retries a down department",
       "mode": "memory",
       "ok": true,
-      "durationMs": 27,
+      "durationMs": 16,
       "checks": [
         {
           "name": "revision number is 2",
@@ -1046,7 +1120,7 @@
       "name": "Live late attendance flags an already-scored sheet and restores it",
       "mode": "http",
       "ok": true,
-      "durationMs": 1704,
+      "durationMs": 1026,
       "checks": [
         {
           "name": "a shift-1 allocation exists",
@@ -1100,7 +1174,7 @@
       "name": "Live corrupt sheet enters review while the rest of the batch stays usable",
       "mode": "http",
       "ok": true,
-      "durationMs": 615,
+      "durationMs": 422,
       "checks": [
         {
           "name": "the batch completes despite corruption",
@@ -1174,7 +1248,7 @@
       "name": "The merit list rebuilds from history and matches exactly",
       "mode": "memory",
       "ok": true,
-      "durationMs": 8,
+      "durationMs": 33,
       "checks": [
         {
           "name": "rebuilt rows count",
@@ -1194,6 +1268,43 @@
         },
         {
           "name": "rehydration matches after deletion",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Live merit list rebuilds from history and matches the published revision",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 134,
+      "checks": [
+        {
+          "name": "a published revision exists",
+          "ok": true
+        },
+        {
+          "name": "the rebuild targets the published revision",
+          "ok": true
+        },
+        {
+          "name": "the rebuilt merit matches history exactly",
+          "ok": true
+        },
+        {
+          "name": "the materialised rows were replaced",
+          "ok": true
+        },
+        {
+          "name": "the revision did not change",
+          "ok": true
+        },
+        {
+          "name": "the candidate count did not change",
+          "ok": true
+        },
+        {
+          "name": "the top of the merit list is identical",
           "ok": true
         }
       ]

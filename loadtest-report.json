@@ -1,24 +1,24 @@
 {
-  "baseUrl": "http://127.0.0.1:4000",
+  "baseUrl": "http://api:4000",
   "endpoint": "/public/results/:applicationId",
   "applications": 90,
   "concurrency": 20,
   "durationMs": 10000,
-  "requests": 2417,
-  "successes": 2417,
+  "requests": 1390,
+  "successes": 1390,
   "errors": 0,
-  "requestsPerSecond": 218.37730393928445,
+  "requestsPerSecond": 125.42862299223965,
   "statuses": {
-    "200": 2417
+    "200": 1390
   },
   "latencyMs": {
-    "min": 21.657100000000128,
-    "mean": 82.61730091021921,
-    "p50": 67.82740000000013,
-    "p95": 154.03809999999976,
-    "p99": 294.39370000000054,
-    "max": 784.038
+    "min": 28.0229760000002,
+    "mean": 143.7579632654678,
+    "p50": 127.69060799999897,
+    "p95": 280.98905399999967,
+    "p99": 370.1996220000001,
+    "max": 482.81996600000093
   },
-  "startedAt": "2026-12-05T05:30:05.077Z",
-  "finishedAt": "2026-12-05T05:30:16.145Z"
+  "startedAt": "2026-12-05T16:18:17.015Z",
+  "finishedAt": "2026-12-05T16:18:28.097Z"
 }
