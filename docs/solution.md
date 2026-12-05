@@ -466,8 +466,6 @@ These are the gaps a reviewer should know before probing the system.
     can interfere with each other's publication tests; the load test restores it.
 12. **No CI pipeline.** The repository contains the commands and reports, but no
     GitHub Actions workflow. The assessment runs them locally and in Docker.
-13. **Git history is intentionally not initialised yet.** The source tree is
-    complete; the repository will be initialised and committed separately.
 
 ## 10. What would change at production scale
 
