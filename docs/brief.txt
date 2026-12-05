@@ -1,0 +1,346 @@
+Take-home assessment: Software Engineer 
+(Full Stack)
+Algohire Technologies · Software Engineer
+Before you begin
+This is the take-home assessment for the Software Engineer role at Algohire. Treat it as a
+hackathon you run alone: one large, deliberately open problem, judged on how you
+engineer the core.
+The brief is incomplete on purpose. It gives you facts, constraints and what people
+told us. It does not give you requirements. Working those out, and resolving the
+places where people disagree, is the first part of the job.
+We judge the core, not the screens. A plain, working interface is enough.
+You will not finish. Choose what to build first and defend that choice.
+AI tools are allowed. Assume every candidate uses them. What separates
+submissions is the judgement behind the code, and whether it survives the scenarios
+below. You must be able to explain and change any line you submit, live.
+We will run our own scenarios against your system through its documented
+interfaces, including ones not listed here.
+Timeline
+Starts: Saturday, 5 December 2026, 10:00 am IST.
+Submit by Sunday, 6 December 2026, 11:59 pm IST, through the submission form
+shared with you. Late submissions are not reviewed, and the form closes at the
+deadline.
+Questions: email prasanth.k@algohire.ai or shashi@algohire.ai by Saturday, 5
+December, 8:00 pm IST. Answers that help everyone are shared with all candidates.
+Results: shortlisted candidates are contacted for a follow-up conversation after
+review.
+Page 1 of 10
+
+===PAGE===
+
+ParikshaHub
+The Saptagiri State Recruitment Board (a fictional board) fills around 3,200 government
+posts a year through one written exam. Around 9 lakh people apply. The exam runs in
+three shifts over two days, at 450 centres in 30 districts, on paper answer sheets that are
+scanned and scored afterwards.
+Last year went badly. Some applicants were charged the fee twice. Two centres were sent
+more candidates than they had seats. Thousands of admit cards carried an old photo. A
+revised answer key was applied to two shifts but not the third, and the results had to be
+withdrawn. The results site went down for three hours on the day. Some candidates got
+the same SMS three times, and others never got one.
+Build ParikshaHub: the platform that takes the exam from application to final selection,
+including fees, centre allocation, admit cards, answer sheet scanning, scoring, answer key
+objections, result publication and notifications, without repeating last year.
+What we heard
+Board chairman: "A published result must never be wrong, and it must go live at the
+exact minute we announce, for everyone at once. If we ever have to correct one,
+every change must be visible and explained."
+Controller of examinations: "No centre can ever get more candidates than it has
+seats. Candidates with a disability need ground-floor seats, and some need a scribe.
+The allocation must be fair, and if we run it again on the same data we must get
+exactly the same result. Sometimes a centre cancels three days before the exam."
+Finance: "The payment gateway times out and sends the same callback twice. Each
+applicant pays the exam fee once. Objections to the answer key cost ₹100 per
+question, refunded if the objection is upheld, exactly once."
+Scanning agency: "30 district hubs upload around 2 lakh sheet images a night, over
+poor networks. Uploads break halfway. Sometimes a hub uploads the same batch
+twice. Some sheets cannot be read by machine and need a person to look at them."
+Page 2 of 10
+
+===PAGE===
+
+Subject experts: "We publish a provisional key, take objections, then publish a
+revised key. Sometimes a question has two correct answers. Sometimes we drop a
+question, and then everyone gets the mark for it."
+IT cell: "On result day we had 20 lakh visitors in the first hour. Our SMS vendor
+accepts 100 messages a second and drops about 2% without telling us. WhatsApp is
+more reliable but costs more, and its delivery receipts arrive late."
+Recruiting departments: "We need the list of candidates selected for our posts, and
+we need to know at once if a selection changes, even if our server was down when it
+did."
+Candidate helpdesk: "Candidates call to ask where their admit card is, and why their
+marks changed between the provisional and the final result."
+Some of these pull against each other, and some leave important questions open. Say
+where, and what you decided.
+Facts and constraints
+Scale: around 9 lakh applicants, 450 centres with between 200 and 1,200 seats each,
+30 districts, 3 shifts over 2 days.
+Fee: ₹500, with a full waiver for eligible applicants. The payment gateway confirms by
+callback and by status query, and the two do not always agree.
+Allocation: each applicant gives 3 district preferences. Seats are allocated by district
+preference, then by application time. Accessibility needs must be met.
+Admit cards: one PDF per candidate, with photo, centre, shift and a QR code that
+anyone can check. Around 9 lakh downloads are expected in the 48 hours after
+release.
+Paper: 150 questions per shift, with a different paper for each shift. Correct answer
++1, wrong answer −0.25, blank 0. A dropped question gives everyone +1. A question
+with more than one correct answer accepts any of them.
+Normalisation: because the shifts have different papers, final marks are normalised
+as: normalised = (raw − shift mean) ÷ shift standard deviation × overall standard
+deviation + overall mean, rounded to 2 decimal places.
+Page 3 of 10
+
+===PAGE===
+
+Merit: ranked by normalised marks. Ties are broken by fewer wrong answers, then by
+earlier date of birth.
+Result day: around 20 lakh lookups in the first hour, and around 9 lakh notifications to
+send within 30 minutes of publication.
+Departments: around 40 recruiting departments, each receiving signed notifications
+for its posts.
+Invariants
+These must hold at every moment, under any concurrency, retry, restart or reordering. We
+will try to break them.
+1. No applicant is charged the exam fee more than once, and an upheld objection is
+refunded exactly once.
+2. No centre and shift is ever allocated more candidates than it has seats.
+3. Each candidate holds exactly one seat. Running the allocation again on the same data
+gives exactly the same result.
+4. No answer sheet is lost, or scored twice, however many times it is uploaded.
+5. Every mark traces back to its sheet image, the answer key version and the
+normalisation version that produced it.
+6. A result is published only when every sheet has been scored against the final key.
+Nobody sees any result before the announced minute.
+7. A published result never changes silently. Every correction is a new, numbered
+revision with a reason, visible to the candidate and to the departments affected.
+8. An admit card or selection that has been replaced or withdrawn shows as invalid
+everywhere, including in its QR code.
+9. Every candidate is notified of their result through at least one channel, and no
+candidate gets the same notification twice on the same channel.
+10. No one sees another candidate's personal details, photo or answer sheet.
+Scenarios
+Each of these must work, be covered by an automated test, and be runnable against the
+live system on demand.
+1. An applicant pays. The gateway times out, then sends the success callback twice, one
+of them an hour late.
+Page 4 of 10
+
+===PAGE===
+
+2. Allocation runs for 9 lakh applicants. No centre is overfilled, every accessibility need
+is met, and running it again gives an identical result.
+3. A centre with 900 candidates cancels three days before the exam. They are moved
+without disturbing anyone else who does not need to move, their admit cards are
+reissued, their old cards show as invalid, and each is notified once.
+4. Admit card generation for 9 lakh candidates runs in the background. A worker is killed
+halfway, and the run finishes with no gaps and no duplicates.
+5. A candidate updates their photo after their card was generated. Only their card is
+regenerated, and it jumps ahead of the bulk run.
+6. Thousands of candidates try to download admit cards while generation is still running.
+They see where theirs is, and nothing falls over.
+7. A hub's upload breaks halfway, then resumes. Another hub uploads the same batch
+twice.
+8. 3,000 sheets cannot be read by machine. They go to a review queue for people, and
+the rest of scoring does not wait for them unless it must. Decide when it must.
+9. 12,000 objections are filed and paid for. Upheld ones are refunded exactly once.
+10. The revised key changes 3 answers and drops 1 question. Every affected sheet is re-
+scored, normalisation is recomputed, and each candidate can see why their marks
+changed.
+11. A scoring worker crashes halfway through re-scoring 3 lakh sheets.
+12. Results go live at the announced minute, for everyone at once. Lookups keep working
+at peak even with the scoring services stopped.
+13. 9 lakh SMS are sent through a vendor limited to 100 a second that silently drops 2%.
+Candidates who were not reached are found and reached another way, and nobody
+gets a duplicate.
+14. After publication, one shift's normalisation is found to be wrong. A corrected revision
+is published, ranks change, and every affected department is notified, including one
+whose endpoint is down for a day.
+15. Attendance from a centre arrives hours late and out of order, because the centre was
+offline. A sheet uploaded for a candidate marked absent is flagged, not scored.
+16. A corrupt sheet image enters the queue. It does not block anything behind it, and
+someone is told.
+17. One event type changes shape. Services on the old and new versions run side by side,
+and nothing breaks.
+Page 5 of 10
+
+===PAGE===
+
+18. The merit list is deleted. It is rebuilt from the system's own history and matches the
+published one exactly.
+Architecture
+Services and events. The platform is a set of services that own their data and talk
+through events on a broker. No service reads another's database.
+Workers and queues. Bulk and slow work, such as allocation, admit card generation,
+scan ingestion, scoring and notifications, runs in workers fed by queues. Each kind of
+worker scales on its own, retries with back-off, and has somewhere for messages that
+keep failing to go.
+Priorities. Urgent work, such as a reissued admit card, must not wait behind a bulk
+run.
+Back-pressure. When a downstream service or vendor slows down, the work waits
+safely instead of being lost or flooding it.
+A service's state and the events it announces must never disagree, even if it crashes
+between the two.
+Consumers cope with messages arriving twice, late, out of order, or in an older or
+newer shape.
+Long-running processes, such as revised key to re-scoring to re-normalisation to
+republication, are coordinated through events, with a clear answer for what happens
+when a step fails.
+Files such as sheet images and admit cards live in object storage, not in the database.
+Read models that serve admit card status, result lookups and QR checks are
+rebuildable from history and stay up when the services behind them are not.
+Answer keys and normalisation are versioned data, not code.
+Time is something your system can be told, so the publication minute and deadlines
+can be tested without waiting.
+Every request, job and event can be traced across services from a single ID.
+Where you draw the service boundaries, which broker and queues you use, and why, is
+yours to decide and defend.
+Environment
+A reviewer with nothing installed except a container runtime must be able to:
+Page 6 of 10
+
+===PAGE===
+
+go from a fresh clone to the whole platform running, with every service, worker, data
+store, broker, object store and simulator, plus demo data, using one command
+run more than one copy of any worker, and stop, kill or restart any single component
+on its own, while watching the rest cope
+run the full test suite, the scenario runner and a small load test the same way
+There are no real gateways, vendors, hubs or departments. Build simulators for the
+payment gateway, the SMS vendor, the WhatsApp vendor, a scanning hub that uploads
+generated answer sheets, and a department endpoint, each with switches to inject the
+failures above. The platform must also be deployed at a public URL with demo data and a
+login for each role.
+Testing
+Automated tests for every scenario and invariant, including the failure cases.
+A scenario runner: one command that runs any scenario end to end against the
+running system, injects the faults, and then checks every invariant. It must be
+repeatable from a seed.
+At least one invariant tested by generating many random sequences of actions, not
+hand-picked cases.
+A scaled-down load test of result lookups, with your numbers and where the system
+starts to struggle.
+Tech stack
+Frontend: React with Vite
+Backend: Node.js with Express and TypeScript
+Database: PostgreSQL, with Prisma or Drizzle and proper migrations
+Cache: Redis
+Broker and queues: your choice, defended in your solution document
+Object storage: any S3-compatible store that runs locally
+Anything you add, we will ask why it is there.
+Expected outcomes
+Nobody finishes everything. This is what we expect to see at each level.
+Page 7 of 10
+
+===PAGE===
+
+An honest, well-reasoned submission at the minimum level beats an ambitious one that
+does not run.
+Deliverables
+Submit everything in one public GitHub repository. In the submission form you give us
+the repository link, your live URL and your video link. Your resume is the only file you
+upload to the form.
+Level What it looks like
+Minimum to be considered The platform, broker, workers and simulators start
+from a fresh clone with one command. At least
+three services and two kinds of worker talk
+through events and queues. Scenarios 1, 2, 4, 7 and
+10 work, have automated tests, and run through
+your scenario runner. Your solution document
+explains the requirements you derived and the
+decisions you made.
+Strong Everything above, plus scenarios 3, 5, 9, 11, 12, 13
+and 16. Invariants 2 to 4 hold under random action
+sequences. Results are served from a read model
+that survives the scoring services going down. The
+platform is deployed at a public URL. The
+operations document gives real numbers for admit
+card release and result day.
+Outstanding Most scenarios pass, including the corrected
+revision (14), offline attendance (15), event
+versioning (17) and rebuilding the merit list (18).
+Every job and event can be traced across services.
+When we run our own scenarios against your
+system, the invariants still hold.
+Page 8 of 10
+
+===PAGE===
+
+# Deliverable Where it goes in the repository
+1 Source code: every service, worker,
+simulator, test, the scenario runner and
+the load test, with a meaningful commit
+history
+The repository itself
+2 README: a one-command setup guide
+from a fresh clone; how to run the tests,
+the scenario runner and the load test;
+how to scale a worker; the demo logins;
+the live URL and video link; and an index
+of the documents below
+README.md
+3 Solution document: the requirements
+you derived, the conflicts and open
+questions you found and what you
+decided, an architecture diagram,
+service and worker boundaries with
+reasons, your key decisions as short
+decision records, a table of which
+scenarios pass and which do not, known
+bugs and limitations, and where you
+used AI and how you checked its output
+docs/solution.pdf  (or
+docs/solution.md )
+4 Interface documentation: an OpenAPI
+specification for every public and
+department endpoint, and a catalogue
+of every event and queue: message
+shapes, versions, producers, consumers
+and retry rules, including how a
+department verifies a notification
+docs/openapi.yaml  and
+docs/events.md
+5 Operations document: the deployed
+setup, and how it would handle admit
+card release and result day: what scales,
+what breaks first, how queues drain,
+how marks and money stay correct,
+monitoring and alerts, and a rough
+monthly cost
+docs/operations.md
+Page 9 of 10
+
+===PAGE===
+
+The repository must be public, and it must not contain secrets or real personal data. We
+review the last commit made before the deadline, so do not push after it. Open your
+repository, live URL and video link in a private browser window before you submit: if we
+cannot open them, we cannot score them.
+How we evaluate
+In this order:
+1. Correctness under failure: whether the invariants hold when we run our own
+scenarios.
+2. Architecture: service and worker boundaries, event and queue design, and how the
+system behaves when parts of it are down or overloaded.
+3. Problem understanding: the requirements you derived, and how you resolved the
+conflicts and open questions.
+4. Tests, the scenario runner and the load test: whether they prove what they claim,
+and whether they pass.
+5. Judgement: what you chose to build first, what you left out, and how honestly you
+report it.
+6. Code quality and operability: structure, readability, commits, and how easy it is to
+run, scale, trace and debug.
+Shortlisted candidates will be asked to walk us through their submission and change it
+live.
+# Deliverable Where it goes in the repository
+6 Live deployment: a public URL with
+demo data and a login for each role
+Linked in the README and the form
+7 Walkthrough video, 3 minutes or less:
+your architecture, one candidate from
+application to published result through
+your events and queues, then scenario 4
+or 11 run live with a worker killed and the
+invariants holding. Not a tour of screens.
+A Google Drive or Loom link with view
+access, in the README and the form
+Page 10 of 10

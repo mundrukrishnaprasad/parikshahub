@@ -1,0 +1,2297 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub API
+  version: "1.0.0"
+  description: |
+    Exam-lifecycle API for the Saptagiri State Recruitment Board.
+
+    The browser talks to nginx on port 8080, which serves the SPA and proxies every
+    API prefix to the gateway on port 4000. The gateway authenticates staff
+    requests, serves public reads and admin views, and forwards domain calls to
+    the owning service.
+
+    Authentication is a JWT bearer token from `POST /auth/login`. Public result
+    lookup requires the candidate date of birth. Department selection payloads
+    are signed with HMAC-SHA256 (see `docs/events.md`), not with a bearer token.
+  license:
+    name: Assessment submission
+servers:
+  - url: http://127.0.0.1:8080
+    description: Web origin (nginx) - recommended for browser and curl
+  - url: http://127.0.0.1:4000
+    description: Gateway directly
+tags:
+  - name: System
+  - name: Auth
+  - name: Public
+  - name: Applications
+  - name: Fees
+  - name: Exam
+  - name: Scoring
+  - name: Results
+  - name: Objections
+  - name: Notifications
+  - name: Admin
+  - name: Internal
+    description: Service-to-service only; not proxied by the gateway.
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Liveness
+      security: []
+      responses:
+        "200":
+          description: Process is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  service: { type: string }
+                  timestamp: { type: string, format: date-time }
+                  uptimeSeconds: { type: integer }
+  /ready:
+    get:
+      tags: [System]
+      summary: Readiness
+      description: Database and broker must be up. Redis is reported but is not required; the result cache fails open.
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ready }
+                  database: { type: string, enum: [up, down] }
+                  bus: { type: string, enum: [up, down] }
+                  cache: { type: string, enum: [up, down, disabled] }
+        "503":
+          description: Not ready
+  /demo/users:
+    get:
+      tags: [Auth]
+      summary: List seeded demo accounts
+      security: []
+      responses:
+        "200":
+          description: Demo accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        email: { type: string }
+                        role: { type: string }
+                        name: { type: string }
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in and receive a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current actor and user record
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actor: { $ref: "#/components/schemas/TokenPayload" }
+                  user: { $ref: "#/components/schemas/User" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /public/results/{applicationId}:
+    get:
+      tags: [Public]
+      summary: Public result lookup
+      description: |
+        Returns the latest announced result revision for one application. The
+        date of birth is required. A missing date returns `400 dob_required`; a
+        date that does not match returns the same `404` as an unknown application.
+        Before the announced minute the endpoint returns `425 result_not_announced`.
+      security: []
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: dob
+          in: query
+          required: true
+          description: Candidate date of birth, `YYYY-MM-DD`.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Published result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicResult" }
+        "400":
+          description: Missing date of birth (`dob_required`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown application or mismatched date of birth (`result_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "425":
+          description: Results are not announced yet (`result_not_announced`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /public/verify:
+    get:
+      tags: [Public]
+      summary: Verify an admit-card QR token
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Verification result; `status` is `valid` or `invalid`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerifyResponse" }
+        "400":
+          description: Missing token (`token_required`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown card
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: unknown }
+  /payments/callback:
+    post:
+      tags: [Fees]
+      summary: Payment gateway callback (alias of /fees/callback)
+      description: |
+        Idempotent on `gatewayPaymentId`. A duplicate success returns the original
+        payment. A late failure never reverses a confirmed success. The callback is
+        the authoritative payment outcome in this build.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentCallback" }
+      responses:
+        "201":
+          description: Payment accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentCallbackResult" }
+        "200":
+          description: Duplicate or ignored callback
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentCallbackResult" }
+  /fees/callback:
+    post:
+      tags: [Fees]
+      summary: Payment gateway callback
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentCallback" }
+      responses:
+        "201":
+          description: Payment accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentCallbackResult" }
+        "200":
+          description: Duplicate or ignored callback
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentCallbackResult" }
+  /applications:
+    get:
+      tags: [Applications]
+      summary: List applications
+      description: Staff only. Finance, controller and admin may list every application.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Application page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Application" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Applications]
+      summary: Submit an application
+      description: Candidate or admin. A candidate may hold one application.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplicationCreate" }
+      responses:
+        "201":
+          description: Application created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Application already exists (`application_exists`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /applications/me:
+    get:
+      tags: [Applications]
+      summary: Current candidate's application
+      responses:
+        "200":
+          description: Application with allocation and waiver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+        "404":
+          description: No application yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /applications/{id}:
+    get:
+      tags: [Applications]
+      summary: Read one application
+      description: Candidate ownership is enforced; staff roles may read any application.
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Application
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Application not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /applications/{id}/photo:
+    post:
+      tags: [Applications]
+      summary: Register a photo update
+      description: Increments the photo version and publishes `application.photo.updated`, which regenerates the admit card at high priority. The binary upload itself is out of scope for this build.
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Updated application
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+  /applications/{id}/pay:
+    post:
+      tags: [Fees]
+      summary: Pay the exam fee through the simulator
+      description: Returns the existing fee status when already paid or waived; otherwise creates a simulated payment and returns `202`.
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Already paid or waived
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [paid, waived] }
+        "202":
+          description: Payment initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentId: { type: string }
+                  status: { type: string }
+  /applications/{id}/objection-payment:
+    post:
+      tags: [Fees]
+      summary: Pay the objection fee
+      description: Each objection is a separate 100 rupee payment; multiple payments are legitimate.
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "202":
+          description: Payment initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentId: { type: string }
+                  status: { type: string }
+  /applications/{id}/waive:
+    post:
+      tags: [Fees]
+      summary: Waive the exam fee
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, default: Officer waiver }
+      responses:
+        "200":
+          description: Fee waived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+  /fees/summary:
+    get:
+      tags: [Fees]
+      summary: Fee ledger totals
+      responses:
+        "200":
+          description: Totals in paise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeeSummary" }
+  /fees/payments:
+    get:
+      tags: [Fees]
+      summary: List fee payments
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Payment page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/FeePayment" }
+  /shifts:
+    get:
+      tags: [Exam]
+      summary: List exam shifts
+      security: []
+      responses:
+        "200":
+          description: Shifts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Shift" }
+    post:
+      tags: [Exam]
+      summary: Create a shift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, paperCode, startsAt]
+              properties:
+                id: { type: string }
+                paperCode: { type: string }
+                startsAt: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Shift created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shift" }
+  /centres:
+    get:
+      tags: [Exam]
+      summary: List centres
+      security: []
+      responses:
+        "200":
+          description: Centres
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Centre" }
+    post:
+      tags: [Exam]
+      summary: Create a centre
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CentreCreate" }
+      responses:
+        "201":
+          description: Centre created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Centre" }
+  /centres/{centreId}/cancel:
+    post:
+      tags: [Exam]
+      summary: Cancel a centre and reissue its candidates' cards
+      parameters:
+        - name: centreId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Reallocation and reissue requested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  centreId: { type: string }
+                  moved: { type: integer }
+                  cancelled: { type: boolean }
+  /allocations/run:
+    post:
+      tags: [Exam]
+      summary: Run deterministic allocation
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shiftId: { type: string, default: shift-1 }
+                reason: { type: string, enum: [initial, rerun, centre_cancelled], default: initial }
+      responses:
+        "202":
+          description: Allocation queued or completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runId: { type: string }
+                  assigned: { type: integer }
+                  unallocated: { type: integer }
+                  inputHash: { type: string }
+  /allocations/runs:
+    get:
+      tags: [Exam]
+      summary: Allocation runs
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Run page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/AllocationRun" }
+  /allocations:
+    get:
+      tags: [Exam]
+      summary: List seat allocations
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Allocation page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Allocation" }
+  /admitcards:
+    get:
+      tags: [Exam]
+      summary: List admit cards
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Card page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/AdmitCard" }
+  /admitcards/batch:
+    post:
+      tags: [Exam]
+      summary: Queue bulk admit-card generation
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shiftId: { type: string, default: shift-1 }
+                priority: { type: integer, default: 10 }
+                applicationIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        "202":
+          description: Batch queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batchId: { type: string }
+                  queued: { type: integer }
+  /admitcards/{applicationId}/status:
+    get:
+      tags: [Exam]
+      summary: Admit-card status for one candidate
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Current card state, including QR token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdmitCardStatus" }
+        "404":
+          description: No card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admitcards/{applicationId}/regenerate:
+    post:
+      tags: [Exam]
+      summary: Request a card reissue
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, enum: [photo_update, reissue, centre_cancelled], default: photo_update }
+      responses:
+        "202":
+          description: Reissue queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applicationId: { type: string }
+                  version: { type: integer }
+                  queued: { type: boolean }
+  /admitcards/{applicationId}/download:
+    get:
+      tags: [Exam]
+      summary: Download the current admit card
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: PDF or redirect to object storage
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404":
+          description: No card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admitcards/verify:
+    get:
+      tags: [Exam, Public]
+      summary: Verify a QR token directly on the exam service
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerifyResponse" }
+  /attendance:
+    post:
+      tags: [Exam]
+      summary: Record attendance for a centre and shift
+      description: A late absence flags an already-scored sheet instead of silently changing marks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Attendance" }
+      responses:
+        "202":
+          description: Attendance recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: integer }
+                  flagged: { type: integer }
+    get:
+      tags: [Exam]
+      summary: List attendance
+      parameters:
+        - name: centreId
+          in: query
+          schema: { type: string }
+        - name: shiftId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Attendance records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AttendanceRecord" }
+  /keys:
+    get:
+      tags: [Scoring]
+      summary: List answer keys
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AnswerKey" }
+    post:
+      tags: [Scoring]
+      summary: Publish an answer key version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerKeyCreate" }
+      responses:
+        "201":
+          description: Key published
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnswerKey" }
+  /keys/latest:
+    get:
+      tags: [Scoring]
+      summary: Latest key per shift
+      security: []
+      responses:
+        "200":
+          description: Latest keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AnswerKey" }
+  /keys/{keyId}/revise:
+    post:
+      tags: [Scoring]
+      summary: Revise a key and rescore every affected sheet
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerKeyRevise" }
+      responses:
+        "202":
+          description: Revision queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keyVersionId: { type: string }
+                  shiftId: { type: string }
+                  version: { type: integer }
+                  changedQuestions:
+                    type: array
+                    items: { type: integer }
+  /uploads/batch:
+    post:
+      tags: [Scoring]
+      summary: Upload a scan batch or resume a partial batch
+      description: Idempotent per batch id and sheet id. A resumed batch only ingests the missing indices.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadBatch" }
+      responses:
+        "202":
+          description: Batch accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadBatchResult" }
+  /uploads/batches:
+    get:
+      tags: [Scoring]
+      summary: List upload batches
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Batch page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/UploadBatchResult" }
+  /sheets:
+    get:
+      tags: [Scoring]
+      summary: List answer sheets
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sheet page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Sheet" }
+  /sheets/{sheetId}:
+    get:
+      tags: [Scoring]
+      summary: Read one sheet with its scores
+      parameters:
+        - name: sheetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sheet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sheet" }
+        "404":
+          description: Sheet not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /sheets/{sheetId}/review:
+    post:
+      tags: [Scoring]
+      summary: Resolve a sheet in manual review
+      parameters:
+        - name: sheetId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, default: Manual review }
+                answers:
+                  type: object
+                  additionalProperties:
+                    type: [string, "null"]
+      responses:
+        "200":
+          description: Reviewed sheet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sheet" }
+  /scoring/run:
+    post:
+      tags: [Scoring]
+      summary: Score all pending sheets for a shift
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shiftId: { type: string, default: shift-1 }
+      responses:
+        "202":
+          description: Scoring queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: { type: integer }
+  /scores:
+    get:
+      tags: [Scoring]
+      summary: List scores
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Score page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Score" }
+  /results/readiness:
+    get:
+      tags: [Results]
+      summary: Publication readiness blockers
+      responses:
+        "200":
+          description: Readiness report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+  /results/announcement:
+    get:
+      tags: [Results]
+      summary: Current announced minute
+      security: []
+      responses:
+        "200":
+          description: Announcement
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  announcedAt:
+                    type: [string, "null"]
+                    format: date-time
+  /results/announce:
+    post:
+      tags: [Results]
+      summary: Set the announced minute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [announcedAt]
+              properties:
+                announcedAt: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Announcement stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  announcedAt: { type: string, format: date-time }
+  /results/publish:
+    post:
+      tags: [Results]
+      summary: Publish a numbered result revision
+      description: Blocked with `409 publication_blocked` when sheets are unscored, in review or scored against a superseded key.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, default: Results published }
+      responses:
+        "201":
+          description: Revision published or corrected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { $ref: "#/components/schemas/ResultRevision" }
+                  readiness: { $ref: "#/components/schemas/Readiness" }
+        "409":
+          description: Publication blocked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /results/rankings:
+    get:
+      tags: [Results]
+      summary: Top of the merit list
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Ranking rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { type: integer }
+                  announcedAt: { type: string, format: date-time }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ResultRow" }
+  /results/lookup:
+    get:
+      tags: [Results]
+      summary: Authenticated result lookup
+      description: Candidates may only look up their own result; staff may pass any application id.
+      parameters:
+        - name: applicationId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { type: integer }
+                  announcedAt: { type: string, format: date-time }
+                  result: { $ref: "#/components/schemas/ResultRow" }
+        "425":
+          description: Not announced yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /results/{applicationId}:
+    get:
+      tags: [Results]
+      summary: Result for one application
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { type: integer }
+                  announcedAt: { type: string, format: date-time }
+                  result: { $ref: "#/components/schemas/ResultRow" }
+        "425":
+          description: Not announced yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /results/{applicationId}/explanation:
+    get:
+      tags: [Results]
+      summary: Explain a mark from sheet, key and normalisation evidence
+      parameters:
+        - $ref: "#/components/parameters/ApplicationIdPath"
+      responses:
+        "200":
+          description: Result with evidence trace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { $ref: "#/components/schemas/ResultRow" }
+                  trace: { type: object }
+  /objections:
+    post:
+      tags: [Objections]
+      summary: File an answer-key objection
+      description: One 100 rupee payment per objection. A replay with the same objection id is a no-op.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ObjectionCreate" }
+      responses:
+        "201":
+          description: Objection filed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Objection" }
+        "200":
+          description: Duplicate objection, original returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Objection" }
+    get:
+      tags: [Objections]
+      summary: List objections
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Objection page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Objection" }
+  /objections/{objectionId}/resolve:
+    post:
+      tags: [Objections]
+      summary: Resolve an objection and refund an upheld fee once
+      parameters:
+        - name: objectionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upheld, reason]
+              properties:
+                upheld: { type: boolean }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Objection" }
+  /campaigns:
+    post:
+      tags: [Notifications]
+      summary: Create a candidate notification campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationCampaign" }
+      responses:
+        "202":
+          description: Campaign queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requested: { type: integer }
+                  created: { type: integer }
+                  duplicates: { type: integer }
+                  channels:
+                    type: array
+                    items: { type: string }
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Notification page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Notification" }
+  /notifications/summary:
+    get:
+      tags: [Notifications]
+      summary: Notification counts by status, channel and template
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationSummary" }
+  /departments:
+    get:
+      tags: [Notifications]
+      summary: List recruiting departments and posts
+      responses:
+        "200":
+          description: Departments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Department" }
+  /department-notifications:
+    get:
+      tags: [Notifications]
+      summary: List department selection notifications
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Department notification page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/DepartmentNotification" }
+  /departments/campaign:
+    post:
+      tags: [Notifications]
+      summary: Create or retry a department campaign for a revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer }
+                reason: { type: string, default: Result publication }
+      responses:
+        "202":
+          description: Campaign queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+                  departments: { type: integer }
+                  queued: { type: integer }
+  /admin/clock:
+    get:
+      tags: [Admin]
+      summary: Read the simulated clock
+      responses:
+        "200":
+          description: Current time
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currentTime: { type: string, format: date-time }
+    post:
+      tags: [Admin]
+      summary: Set the simulated clock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [time]
+              properties:
+                time: { type: string, format: date-time }
+      responses:
+        "200":
+          description: New time
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currentTime: { type: string, format: date-time }
+  /admin/clock/advance:
+    post:
+      tags: [Admin]
+      summary: Advance the simulated clock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [milliseconds]
+              properties:
+                milliseconds: { type: integer }
+      responses:
+        "200":
+          description: New time
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currentTime: { type: string, format: date-time }
+  /admin/clock/reset:
+    post:
+      tags: [Admin]
+      summary: Reset the simulated clock to its seeded time
+      responses:
+        "200":
+          description: Seeded time
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currentTime: { type: string, format: date-time }
+  /admin/settings:
+    get:
+      tags: [Admin]
+      summary: List platform settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        value: {}
+  /admin/settings/{key}:
+    put:
+      tags: [Admin]
+      summary: Upsert a platform setting
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: {}
+      responses:
+        "200":
+          description: Stored setting
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string }
+                  value: {}
+  /admin/audit:
+    get:
+      tags: [Admin]
+      summary: Audit log
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Audit page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/AuditEntry" }
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Platform counters
+      responses:
+        "200":
+          description: Counters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminStats" }
+  /admin/revisions:
+    get:
+      tags: [Admin]
+      summary: Result revisions
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Revisions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ResultRevision" }
+  /admin/events:
+    get:
+      tags: [Admin]
+      summary: Recent outbox events
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/OutboxEvent" }
+                  total: { type: integer }
+  /admin/outbox:
+    get:
+      tags: [Admin]
+      summary: Outbox counts by status
+      responses:
+        "200":
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  byStatus:
+                    type: object
+                    additionalProperties: { type: integer }
+  /internal/applications:
+    post:
+      tags: [Internal]
+      summary: Create an application from another service
+      description: Requires `x-internal-token`. Not exposed through the gateway.
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ApplicationCreate"
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: string }
+                    applicantId: { type: string }
+                    feeStatus: { type: string, enum: [pending, paid, waived] }
+                    submittedAt: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Application created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+  /internal/objection-refund:
+    post:
+      tags: [Internal]
+      summary: Refund an upheld objection once
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicationId, objectionId, paymentId, amountPaise, upheld]
+              properties:
+                applicationId: { type: string }
+                objectionId: { type: string }
+                paymentId: { type: string }
+                amountPaise: { type: integer }
+                upheld: { type: boolean }
+                createdAt: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Refund state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refundId: { type: string }
+                  outcome: { type: string }
+  /internal/uploads/batch:
+    post:
+      tags: [Internal]
+      summary: Ingest a scan batch from the worker
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadBatch" }
+      responses:
+        "202":
+          description: Batch accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadBatchResult" }
+  /internal/notifications:
+    post:
+      tags: [Internal]
+      summary: Create one notification
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notificationId, applicationId, channel, template, revision]
+              properties:
+                notificationId: { type: string }
+                applicationId: { type: string }
+                channel: { type: string, enum: [sms, whatsapp, email] }
+                template: { type: string }
+                revision: { type: integer }
+                correlationId: { type: string }
+      responses:
+        "202":
+          description: Notification queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notification" }
+  /internal/department-campaign:
+    post:
+      tags: [Internal]
+      summary: Create a department campaign
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer }
+                reason: { type: string }
+      responses:
+        "202":
+          description: Campaign queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+                  departments: { type: integer }
+                  queued: { type: integer }
+  /internal/admitcards/regenerate:
+    post:
+      tags: [Internal]
+      summary: Queue one card regeneration
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicationId]
+              properties:
+                applicationId: { type: string }
+                reason: { type: string, enum: [photo_update, reissue, centre_cancelled] }
+      responses:
+        "202":
+          description: Regeneration queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applicationId: { type: string }
+                  version: { type: integer }
+  /internal/admitcards/generate:
+    post:
+      tags: [Internal]
+      summary: Generate one admit card at a claimed version
+      parameters:
+        - $ref: "#/components/parameters/InternalToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicationId, version]
+              properties:
+                applicationId: { type: string }
+                version: { type: integer }
+      responses:
+        "200":
+          description: Card generated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdmitCard" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    ApplicationIdPath:
+      name: applicationId
+      in: path
+      required: true
+      schema: { type: string }
+    InternalToken:
+      name: x-internal-token
+      in: header
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Role or ownership check failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+        correlationId: { type: string }
+        details: {}
+    Page:
+      type: object
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        items:
+          type: array
+          items: {}
+    TokenPayload:
+      type: object
+      properties:
+        sub: { type: string }
+        role: { type: string }
+        email: { type: string }
+        departmentId: { type: string }
+        centreId: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [candidate, finance, controller, scanner, expert, department, admin] }
+        departmentId:
+          type: [string, "null"]
+        centreId:
+          type: [string, "null"]
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: "#/components/schemas/User" }
+    PublicResult:
+      type: object
+      properties:
+        revision: { type: integer }
+        announcedAt: { type: string, format: date-time }
+        applicationId: { type: string }
+        candidateName: { type: string }
+        rank: { type: integer }
+        normalisedMarks: { type: number }
+        rawMarks: { type: number }
+        wrong: { type: integer }
+        shiftId: { type: string }
+    VerifyResponse:
+      type: object
+      properties:
+        status: { type: string, enum: [valid, invalid, unknown] }
+        admitCardId: { type: string }
+        version: { type: integer }
+        applicationId: { type: string }
+        candidateName: { type: string, description: Masked name, for example "Demo C." }
+        centreName: { type: string }
+        centreId: { type: string }
+        shiftId: { type: string }
+        seatNumber:
+          type: [integer, "null"]
+        issuedAt:
+          type: [string, "null"]
+          format: date-time
+    ApplicationCreate:
+      type: object
+      required: [name, dateOfBirth, phone, email, districtPreferences]
+      properties:
+        name: { type: string }
+        dateOfBirth: { type: string, format: date }
+        phone: { type: string }
+        email: { type: string }
+        districtPreferences:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { type: string }
+        accessibility: { type: string, enum: [none, ground_floor, scribe], default: none }
+        category: { type: string, default: general }
+    Application:
+      type: object
+      properties:
+        id: { type: string }
+        applicantId: { type: string }
+        name: { type: string }
+        dateOfBirth: { type: string, format: date-time }
+        phone: { type: string }
+        email: { type: string }
+        category: { type: string }
+        districtPreferences:
+          type: array
+          items: { type: string }
+        accessibility: { type: string }
+        photoVersion: { type: integer }
+        status: { type: string }
+        feeStatus: { type: string }
+        submittedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        allocation:
+          oneOf:
+            - $ref: "#/components/schemas/Allocation"
+            - type: "null"
+        waiver:
+          oneOf:
+            - type: object
+            - type: "null"
+    PaymentCallback:
+      type: object
+      required: [gatewayPaymentId, applicationId, amountPaise, status]
+      properties:
+        gatewayPaymentId: { type: string }
+        applicationId: { type: string }
+        amountPaise: { type: integer }
+        status: { type: string, enum: [succeeded, failed] }
+        receivedAt: { type: string, format: date-time }
+        purpose: { type: string, enum: [exam, objection] }
+    PaymentCallbackResult:
+      type: object
+      properties:
+        outcome: { type: string, enum: [accepted, duplicate, late_failure, waived, application_mismatch] }
+        paymentId: { type: string }
+        applicationId: { type: string }
+        feeStatus: { type: string }
+    FeeSummary:
+      type: object
+      properties:
+        applications: { type: integer }
+        waivers: { type: integer }
+        payments: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        examCollectedPaise: { type: integer }
+        objectionCollectedPaise: { type: integer }
+        refundedPaise: { type: integer }
+        netPaise: { type: integer }
+    FeePayment:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        gatewayPaymentId: { type: string }
+        purpose: { type: string }
+        amountPaise: { type: integer }
+        status: { type: string }
+        receivedAt: { type: string, format: date-time }
+    Shift:
+      type: object
+      properties:
+        id: { type: string }
+        paperCode: { type: string }
+        startsAt: { type: string, format: date-time }
+    CentreCreate:
+      type: object
+      required: [id, districtId, name, seats]
+      properties:
+        id: { type: string }
+        districtId: { type: string }
+        name: { type: string }
+        seats: { type: integer }
+        accessibleSeats: { type: integer, default: 0 }
+        scribeSeats: { type: integer, default: 0 }
+    Centre:
+      type: object
+      properties:
+        id: { type: string }
+        districtId: { type: string }
+        name: { type: string }
+        seats: { type: integer }
+        accessibleSeats: { type: integer }
+        scribeSeats: { type: integer }
+        cancelled: { type: boolean }
+        cancelledAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt: { type: string, format: date-time }
+    AllocationRun:
+      type: object
+      properties:
+        id: { type: string }
+        runId: { type: string }
+        shiftId: { type: string }
+        reason: { type: string }
+        inputHash: { type: string }
+        assigned: { type: integer }
+        unallocated: { type: integer }
+        createdAt: { type: string, format: date-time }
+    Allocation:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        centreId: { type: string }
+        districtId: { type: string }
+        shiftId: { type: string }
+        seatNumber: { type: integer }
+        preferenceRank: { type: integer }
+        accessibility: { type: string }
+        runId: { type: string }
+        createdAt: { type: string, format: date-time }
+    AdmitCard:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        version: { type: integer }
+        status: { type: string }
+        centreId: { type: string }
+        districtId: { type: string }
+        shiftId: { type: string }
+        photoVersion: { type: integer }
+        objectKey: { type: string }
+        qrToken: { type: string }
+        accessibility: { type: string }
+        issuedAt:
+          type: [string, "null"]
+          format: date-time
+        invalidatedAt:
+          type: [string, "null"]
+          format: date-time
+        replacedBy:
+          type: [string, "null"]
+    AdmitCardStatus:
+      type: object
+      properties:
+        applicationId: { type: string }
+        status: { type: string }
+        card:
+          oneOf:
+            - $ref: "#/components/schemas/AdmitCard"
+            - type: "null"
+        qrToken:
+          type: [string, "null"]
+    Attendance:
+      type: object
+      required: [centreId, shiftId, records]
+      properties:
+        centreId: { type: string }
+        shiftId: { type: string }
+        records:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [applicationId, present]
+            properties:
+              applicationId: { type: string }
+              present: { type: boolean }
+    AttendanceRecord:
+      type: object
+      properties:
+        applicationId: { type: string }
+        centreId: { type: string }
+        shiftId: { type: string }
+        present: { type: boolean }
+        receivedAt: { type: string, format: date-time }
+    AnswerKeyCreate:
+      type: object
+      required: [shiftId, questions]
+      properties:
+        shiftId: { type: string }
+        status: { type: string, enum: [provisional, final], default: final }
+        reason: { type: string }
+        questions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [questionId, accepted]
+            properties:
+              questionId: { type: integer }
+              accepted:
+                type: array
+                minItems: 1
+                items: { type: string }
+              dropped: { type: boolean }
+    AnswerKeyRevise:
+      type: object
+      required: [reason, changes]
+      properties:
+        reason: { type: string }
+        status: { type: string, enum: [provisional, revised, final], default: revised }
+        changes:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [questionId]
+            properties:
+              questionId: { type: integer }
+              accepted:
+                type: array
+                items: { type: string }
+              dropped: { type: boolean }
+    AnswerKey:
+      type: object
+      properties:
+        id: { type: string }
+        shiftId: { type: string }
+        version: { type: integer }
+        status: { type: string }
+        reason: { type: string }
+        questions: { type: array, items: {} }
+        publishedAt: { type: string, format: date-time }
+    UploadBatch:
+      type: object
+      required: [hubId, batchId, total, sheets]
+      properties:
+        hubId: { type: string }
+        batchId: { type: string }
+        total: { type: integer }
+        sheets:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [index, sheetId, applicationId, shiftId, imageKey, checksum]
+            properties:
+              index: { type: integer }
+              sheetId: { type: string }
+              applicationId: { type: string }
+              shiftId: { type: string }
+              imageKey: { type: string }
+              checksum: { type: string }
+              answers:
+                type: object
+                additionalProperties:
+                  type: [string, "null"]
+              corrupt: { type: boolean }
+              corruptReason: { type: string }
+    UploadBatchResult:
+      type: object
+      properties:
+        id: { type: string }
+        hubId: { type: string }
+        batchId: { type: string }
+        total: { type: integer }
+        receivedIndices:
+          type: array
+          items: { type: integer }
+        sheetIds:
+          type: array
+          items: { type: string }
+        duplicateSheetIds:
+          type: array
+          items: { type: string }
+        corruptSheetIds:
+          type: array
+          items: { type: string }
+        startedAt: { type: string, format: date-time }
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+    Sheet:
+      type: object
+      properties:
+        id: { type: string }
+        sheetId: { type: string }
+        hubId: { type: string }
+        batchId: { type: string }
+        applicationId: { type: string }
+        shiftId: { type: string }
+        imageKey: { type: string }
+        checksum: { type: string }
+        answers: { type: object, additionalProperties: {} }
+        status: { type: string }
+        reviewReason:
+          type: [string, "null"]
+        receivedAt: { type: string, format: date-time }
+        scoredAt:
+          type: [string, "null"]
+          format: date-time
+        scores:
+          type: array
+          items: { $ref: "#/components/schemas/Score" }
+    Score:
+      type: object
+      properties:
+        id: { type: string }
+        sheetId: { type: string }
+        applicationId: { type: string }
+        shiftId: { type: string }
+        correct: { type: integer }
+        wrong: { type: integer }
+        blank: { type: integer }
+        dropped: { type: integer }
+        rawMarks: { type: number }
+        keyVersionId: { type: string }
+        sheetImageKey: { type: string }
+        scoredAt: { type: string, format: date-time }
+    ResultRevision:
+      type: object
+      properties:
+        revision: { type: integer }
+        reason: { type: string }
+        publishedAt: { type: string, format: date-time }
+        announcedAt: { type: string, format: date-time }
+        candidateCount: { type: integer }
+        rows: { type: integer }
+    ResultRow:
+      type: object
+      properties:
+        id: { type: string }
+        revision: { type: integer }
+        applicationId: { type: string }
+        sheetId: { type: string }
+        rank: { type: integer }
+        normalisedMarks: { type: number }
+        rawMarks: { type: number }
+        wrong: { type: integer }
+        dateOfBirth: { type: string, format: date-time }
+        shiftId: { type: string }
+        keyVersionId: { type: string }
+        normalisationVersionId: { type: string }
+    Readiness:
+      type: object
+      properties:
+        ok: { type: boolean }
+        blockers:
+          type: array
+          items: { type: string }
+        expectedSheets: { type: integer }
+        scoredSheets: { type: integer }
+        reviewSheets: { type: integer }
+        incompleteBatches: { type: integer }
+    ObjectionCreate:
+      type: object
+      required: [applicationId, questionId, shiftId, paymentId]
+      properties:
+        applicationId: { type: string }
+        questionId: { type: integer }
+        shiftId: { type: string }
+        paymentId: { type: string }
+        amountPaise: { type: integer }
+    Objection:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        questionId: { type: integer }
+        shiftId: { type: string }
+        paymentId: { type: string }
+        amountPaise: { type: integer }
+        status: { type: string }
+        filedAt: { type: string, format: date-time }
+        resolvedAt:
+          type: [string, "null"]
+          format: date-time
+        refundId:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+    NotificationCampaign:
+      type: object
+      required: [template, revision]
+      properties:
+        template: { type: string }
+        revision: { type: integer }
+        applicationIds:
+          type: array
+          items: { type: string }
+        channels:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [sms, whatsapp, email] }
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        channel: { type: string }
+        template: { type: string }
+        revision: { type: integer }
+        dedupeKey: { type: string }
+        status: { type: string }
+        attempts: { type: integer }
+        vendorMessageId:
+          type: [string, "null"]
+        sentAt:
+          type: [string, "null"]
+          format: date-time
+        deliveredAt:
+          type: [string, "null"]
+          format: date-time
+        failureReason:
+          type: [string, "null"]
+    NotificationSummary:
+      type: object
+      properties:
+        total: { type: integer }
+        byStatus: { type: object, additionalProperties: { type: integer } }
+        byChannel: { type: object, additionalProperties: { type: integer } }
+        byTemplate: { type: object, additionalProperties: { type: integer } }
+    Department:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        endpointUrl: { type: string }
+        posts:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              departmentId: { type: string }
+              name: { type: string }
+              vacancyCount: { type: integer }
+    DepartmentNotification:
+      type: object
+      properties:
+        id: { type: string }
+        departmentId: { type: string }
+        postId: { type: string }
+        revision: { type: integer }
+        selectionHash: { type: string }
+        payload: { type: string }
+        signature: { type: string }
+        status: { type: string }
+        attempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        deliveredAt:
+          type: [string, "null"]
+          format: date-time
+        lastError:
+          type: [string, "null"]
+    AdminStats:
+      type: object
+      properties:
+        applications: { type: integer }
+        allocations: { type: integer }
+        admitCards: { type: integer }
+        sheets: { type: integer }
+        scores: { type: integer }
+        resultRevisions: { type: integer }
+        notifications: { type: integer }
+        departmentNotifications: { type: integer }
+        objections: { type: integer }
+        currentTime: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        entity: { type: string }
+        entityId: { type: string }
+        action: { type: string }
+        payload: {}
+        correlationId: { type: string }
+        actorId: { type: string }
+        createdAt: { type: string, format: date-time }
+    OutboxEvent:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string }
+        version: { type: integer }
+        payload: {}
+        correlationId: { type: string }
+        causationId:
+          type: [string, "null"]
+        occurredAt: { type: string, format: date-time }
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+        attempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        status: { type: string }
+security:
+  - bearerAuth: []
