@@ -1,0 +1,1202 @@
+{
+  "generatedAt": "2026-12-05T05:29:05.793Z",
+  "mode": "all",
+  "passed": 30,
+  "failed": 0,
+  "outcomes": [
+    {
+      "id": 1,
+      "name": "Payment timeout, duplicate success callback and late callback",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 3,
+      "checks": [
+        {
+          "name": "first callback accepted",
+          "ok": true
+        },
+        {
+          "name": "same callback is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "second gateway id is already paid",
+          "ok": true
+        },
+        {
+          "name": "exactly one successful exam payment",
+          "ok": true
+        },
+        {
+          "name": "objection accepted",
+          "ok": true
+        },
+        {
+          "name": "upheld objection refunded",
+          "ok": true
+        },
+        {
+          "name": "refund replay is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "one refund record",
+          "ok": true
+        },
+        {
+          "name": "resolving twice does not refund twice",
+          "ok": true
+        },
+        {
+          "name": "refund count after resolve",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Live payment callbacks, duplicate objection payments and refund replay",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 1731,
+      "checks": [
+        {
+          "name": "first success is accepted",
+          "ok": true
+        },
+        {
+          "name": "duplicate callback is idempotent",
+          "ok": true
+        },
+        {
+          "name": "a second successful exam payment is refused",
+          "ok": true
+        },
+        {
+          "name": "the application has one successful exam payment",
+          "ok": true
+        },
+        {
+          "name": "the application is marked fee paid",
+          "ok": true
+        },
+        {
+          "name": "a candidate can pay a second objection fee",
+          "ok": true
+        },
+        {
+          "name": "first objection is filed",
+          "ok": true
+        },
+        {
+          "name": "second objection is filed",
+          "ok": true
+        },
+        {
+          "name": "an upheld objection creates a refund",
+          "ok": true,
+          "detail": "ref_obj_42c1dc48-e89d-4305-8a4f-e40cba6b3883"
+        },
+        {
+          "name": "resolving again does not refund again",
+          "ok": true
+        },
+        {
+          "name": "the same refund is returned",
+          "ok": true
+        },
+        {
+          "name": "a callback after a refund is refused",
+          "ok": true
+        },
+        {
+          "name": "the upheld payment is marked refunded",
+          "ok": true
+        },
+        {
+          "name": "the other objection payment is untouched",
+          "ok": true
+        },
+        {
+          "name": "the exam fee is still paid",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Allocation of 6,000 candidates is capacity-safe and deterministic",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 168,
+      "checks": [
+        {
+          "name": "allocation invariants hold",
+          "ok": true
+        },
+        {
+          "name": "every candidate holds one seat",
+          "ok": true
+        },
+        {
+          "name": "nothing is unallocated",
+          "ok": true
+        },
+        {
+          "name": "input hash is stable",
+          "ok": true
+        },
+        {
+          "name": "rerun produces the same seat map",
+          "ok": true
+        },
+        {
+          "name": "accessibility needs are recorded",
+          "ok": true,
+          "detail": "418 accessible, 146 scribe"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Live allocation is deterministic, capacity-safe and preference-safe",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 521,
+      "checks": [
+        {
+          "name": "at least one candidate is allocated",
+          "ok": true,
+          "detail": "154"
+        },
+        {
+          "name": "both runs allocate the same count",
+          "ok": true
+        },
+        {
+          "name": "the input hash is stable",
+          "ok": true
+        },
+        {
+          "name": "row counts match the summary",
+          "ok": true
+        },
+        {
+          "name": "every candidate keeps the same seat",
+          "ok": true
+        },
+        {
+          "name": "no candidate is allocated twice",
+          "ok": true
+        },
+        {
+          "name": "no centre is overfilled or cancelled",
+          "ok": true
+        },
+        {
+          "name": "every allocation has a valid preference rank",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Centre cancellation moves only its candidates and invalidates old cards",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 273,
+      "checks": [
+        {
+          "name": "affected candidates exist",
+          "ok": true
+        },
+        {
+          "name": "unaffected candidates keep the same seat",
+          "ok": true
+        },
+        {
+          "name": "every invalidated card belongs to a moved candidate",
+          "ok": true
+        },
+        {
+          "name": "allocation stays valid after cancellation",
+          "ok": true
+        },
+        {
+          "name": "old card QR verifies before replacement",
+          "ok": true
+        },
+        {
+          "name": "old card QR is invalid after replacement",
+          "ok": true
+        },
+        {
+          "name": "replacement card is valid",
+          "ok": true
+        },
+        {
+          "name": "replacement has a higher version",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Admit card generation resumes after a killed worker without gaps",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 57,
+      "checks": [
+        {
+          "name": "worker was killed",
+          "ok": true
+        },
+        {
+          "name": "first attempt processed 173 cards",
+          "ok": true
+        },
+        {
+          "name": "remaining queue is intact",
+          "ok": true
+        },
+        {
+          "name": "all cards are ready",
+          "ok": true
+        },
+        {
+          "name": "no duplicate card ids",
+          "ok": true
+        },
+        {
+          "name": "all jobs are marked complete",
+          "ok": true
+        },
+        {
+          "name": "admit card invariant holds",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Live bulk admit-card queue completes, versions and invalidates old cards",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 3668,
+      "checks": [
+        {
+          "name": "the seed has usable admit cards",
+          "ok": true
+        },
+        {
+          "name": "the batch queues every requested candidate",
+          "ok": true
+        },
+        {
+          "name": "app_0001 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0001 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0002 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0002 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0003 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0003 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0004 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0004 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0005 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0005 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0006 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0006 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0007 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0007 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0008 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0008 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0009 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0009 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0010 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0010 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0011 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0011 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "app_0012 advances one version",
+          "ok": true
+        },
+        {
+          "name": "app_0012 has no duplicate versions",
+          "ok": true
+        },
+        {
+          "name": "every generated card verifies",
+          "ok": true
+        },
+        {
+          "name": "every replaced card is invalidated",
+          "ok": true
+        },
+        {
+          "name": "ready cards exist",
+          "ok": true,
+          "detail": "12"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Photo update regenerates one card ahead of bulk work",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 9,
+      "checks": [
+        {
+          "name": "photo update has urgent priority",
+          "ok": true
+        },
+        {
+          "name": "photo priority beats bulk",
+          "ok": true
+        },
+        {
+          "name": "photo card version is 2",
+          "ok": true
+        },
+        {
+          "name": "photo card carries the new photo",
+          "ok": true
+        },
+        {
+          "name": "old card QR is invalid",
+          "ok": true
+        },
+        {
+          "name": "new card QR is valid",
+          "ok": true
+        },
+        {
+          "name": "bulk work did not run first",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Live photo update regenerates the card and invalidates the old QR",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 966,
+      "checks": [
+        {
+          "name": "the candidate already has a card",
+          "ok": true
+        },
+        {
+          "name": "the photo version increments",
+          "ok": true,
+          "detail": "3"
+        },
+        {
+          "name": "the card carries the new photo version",
+          "ok": true,
+          "detail": "3/3"
+        },
+        {
+          "name": "the new card verifies",
+          "ok": true
+        },
+        {
+          "name": "the previous card token is invalid",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Thousands of status reads during generation stay consistent",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 16,
+      "checks": [
+        {
+          "name": "ready and queued reads both occurred",
+          "ok": true
+        },
+        {
+          "name": "no malformed status views",
+          "ok": true
+        },
+        {
+          "name": "generation completes after reads",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Live status reads stay coherent across repeated and concurrent calls",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 19554,
+      "checks": [
+        {
+          "name": "no status request failed",
+          "ok": true
+        },
+        {
+          "name": "no malformed status payload",
+          "ok": true
+        },
+        {
+          "name": "ready cards were observed",
+          "ok": true,
+          "detail": "2000"
+        },
+        {
+          "name": "all requested reads happened",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Interrupted upload resumes and a duplicate batch is idempotent",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 5,
+      "checks": [
+        {
+          "name": "replayed index 30 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 31 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 32 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 33 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 34 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 35 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 36 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 37 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 38 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "replayed index 39 is a duplicate",
+          "ok": true
+        },
+        {
+          "name": "batch is marked complete",
+          "ok": true
+        },
+        {
+          "name": "all sheets are stored once",
+          "ok": true
+        },
+        {
+          "name": "every sheet in the replayed batch was a duplicate",
+          "ok": true
+        },
+        {
+          "name": "no extra sheet record was created",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Live upload resumes after a partial chunk and replays idempotently",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 282,
+      "checks": [
+        {
+          "name": "the first chunk is accepted",
+          "ok": true
+        },
+        {
+          "name": "the batch is not complete yet",
+          "ok": true
+        },
+        {
+          "name": "only the missing sheets are stored",
+          "ok": true
+        },
+        {
+          "name": "the repeated indices are ignored",
+          "ok": true
+        },
+        {
+          "name": "the batch completes",
+          "ok": true
+        },
+        {
+          "name": "a completed batch is reported complete",
+          "ok": true
+        },
+        {
+          "name": "a completed batch keeps every sheet",
+          "ok": true
+        },
+        {
+          "name": "every sheet is stored once",
+          "ok": true
+        },
+        {
+          "name": "sheet ids are unique",
+          "ok": true
+        },
+        {
+          "name": "a replay creates no extra sheets",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "3,000 unreadable sheets are reviewed while the rest scores",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 645,
+      "checks": [
+        {
+          "name": "everything was ingested",
+          "ok": true
+        },
+        {
+          "name": "review queue contains unreadable sheets",
+          "ok": true
+        },
+        {
+          "name": "the rest is immediately scoreable",
+          "ok": true
+        },
+        {
+          "name": "batch is complete even with reviews",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Live corrupt ingest is isolated and manual review restores the sheet",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 278,
+      "checks": [
+        {
+          "name": "the batch is complete",
+          "ok": true
+        },
+        {
+          "name": "only the corrupt sheet is flagged",
+          "ok": true
+        },
+        {
+          "name": "the rest of the batch is accepted",
+          "ok": true
+        },
+        {
+          "name": "the corrupt sheet is held",
+          "ok": true
+        },
+        {
+          "name": "review produces a score",
+          "ok": true
+        },
+        {
+          "name": "the other sheets were not blocked",
+          "ok": true
+        },
+        {
+          "name": "the good sheet remains readable",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "12,000 objections are paid once and upheld refunds happen once",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 32277,
+      "checks": [
+        {
+          "name": "all objections were accepted",
+          "ok": true
+        },
+        {
+          "name": "each upheld objection created one refund",
+          "ok": true
+        },
+        {
+          "name": "upheld replays never refund again",
+          "ok": true
+        },
+        {
+          "name": "rejected replays are idempotent",
+          "ok": true
+        },
+        {
+          "name": "upheld count matches refunds",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Revised key changes four questions, rescores and explains marks",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 101,
+      "checks": [
+        {
+          "name": "all sheets were rescored",
+          "ok": true
+        },
+        {
+          "name": "no sheet was scored twice",
+          "ok": true
+        },
+        {
+          "name": "the revision actually changed marks",
+          "ok": true,
+          "detail": "245 changed"
+        },
+        {
+          "name": "every mark change is explained by question impacts",
+          "ok": true
+        },
+        {
+          "name": "every candidate has a merit row",
+          "ok": true
+        },
+        {
+          "name": "merit rows are ordered by rank",
+          "ok": true
+        },
+        {
+          "name": "normalisation version changed",
+          "ok": true
+        },
+        {
+          "name": "some ranks changed",
+          "ok": true,
+          "detail": "299 candidates changed marks"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Live key revision rescores every sheet and changes marks consistently",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 1002,
+      "checks": [
+        {
+          "name": "the key starts at version 1",
+          "ok": true
+        },
+        {
+          "name": "all sheets are ingested",
+          "ok": true
+        },
+        {
+          "name": "every sheet is scored once",
+          "ok": true
+        },
+        {
+          "name": "the initial key produces marks",
+          "ok": true,
+          "detail": "[10,10,10]"
+        },
+        {
+          "name": "the revision creates version 2",
+          "ok": true
+        },
+        {
+          "name": "the rescore keeps one row per sheet",
+          "ok": true
+        },
+        {
+          "name": "every sheet loses the revised question",
+          "ok": true
+        },
+        {
+          "name": "the latest key is the revision",
+          "ok": true
+        },
+        {
+          "name": "question two now accepts B",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "A scoring worker crash mid-rescore resumes without duplicates",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 125,
+      "checks": [
+        {
+          "name": "partial run produced 900 scores",
+          "ok": true
+        },
+        {
+          "name": "retry produced one score per sheet",
+          "ok": true
+        },
+        {
+          "name": "retry did not duplicate any sheet",
+          "ok": true
+        },
+        {
+          "name": "resumed result equals a clean rescore",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Results go live at the announced minute for every reader",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 5,
+      "checks": [
+        {
+          "name": "publication before the announced minute is refused",
+          "ok": true
+        },
+        {
+          "name": "nothing visible before publication",
+          "ok": true
+        },
+        {
+          "name": "no result visible one millisecond early",
+          "ok": true
+        },
+        {
+          "name": "result visible at the announced minute",
+          "ok": true
+        },
+        {
+          "name": "every candidate sees the same revision",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Live results are hidden before the announced minute and visible exactly at it",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 331,
+      "checks": [
+        {
+          "name": "a result revision exists",
+          "ok": true
+        },
+        {
+          "name": "the revision has at least one row",
+          "ok": true
+        },
+        {
+          "name": "results are hidden one minute early",
+          "ok": true
+        },
+        {
+          "name": "results are visible at the minute",
+          "ok": true
+        },
+        {
+          "name": "the public payload belongs to the revision",
+          "ok": true
+        },
+        {
+          "name": "the public rank matches the admin ranking",
+          "ok": true
+        },
+        {
+          "name": "a lookup without date of birth is rejected",
+          "ok": true
+        },
+        {
+          "name": "the revision is stable an hour later",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "9,000 SMS at 100/s with 2% drops reach everyone exactly once",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 1085,
+      "checks": [
+        {
+          "name": "SMS campaign respects 100 messages per second",
+          "ok": true,
+          "detail": "90000ms"
+        },
+        {
+          "name": "SMS vendor dropped a realistic fraction",
+          "ok": true,
+          "detail": "168 dropped"
+        },
+        {
+          "name": "WhatsApp fallback attempted the missing recipients",
+          "ok": true
+        },
+        {
+          "name": "every candidate is reached eventually",
+          "ok": true
+        },
+        {
+          "name": "no duplicate notification on a channel",
+          "ok": true
+        },
+        {
+          "name": "every candidate has a channel",
+          "ok": true
+        },
+        {
+          "name": "total cost is within a sensible range",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Live SMS drop falls back to WhatsApp and every candidate is reached",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 5989,
+      "checks": [
+        {
+          "name": "the campaign reaches every recipient",
+          "ok": true
+        },
+        {
+          "name": "every SMS was attempted",
+          "ok": true
+        },
+        {
+          "name": "the simulated vendor dropped every SMS",
+          "ok": true,
+          "detail": "[\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\",\"dropped\"]"
+        },
+        {
+          "name": "one WhatsApp fallback per recipient",
+          "ok": true
+        },
+        {
+          "name": "every WhatsApp fallback was sent",
+          "ok": true,
+          "detail": "[\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\",\"sent\"]"
+        },
+        {
+          "name": "no channel/recipient pair is duplicated",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Corrected normalisation publishes a revision and retries a down department",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 26,
+      "checks": [
+        {
+          "name": "revision number is 2",
+          "ok": true
+        },
+        {
+          "name": "rank changes are recorded",
+          "ok": true,
+          "detail": "600 changes"
+        },
+        {
+          "name": "every change has an explanation",
+          "ok": true
+        },
+        {
+          "name": "affected departments are listed",
+          "ok": true,
+          "detail": "dept_1,dept_2,dept_3"
+        },
+        {
+          "name": "the down department is retained with an error",
+          "ok": true
+        },
+        {
+          "name": "eventually every department receives the revision",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Late attendance flags an uploaded sheet as absent instead of scoring it",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 4,
+      "checks": [
+        {
+          "name": "absent candidate's sheet is flagged",
+          "ok": true
+        },
+        {
+          "name": "flagged sheet is not scored",
+          "ok": true
+        },
+        {
+          "name": "other sheets remain scoreable",
+          "ok": true
+        },
+        {
+          "name": "pre-upload attendance flags the new sheet",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Live late attendance flags an already-scored sheet and restores it",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 1640,
+      "checks": [
+        {
+          "name": "a shift-1 allocation exists",
+          "ok": true
+        },
+        {
+          "name": "the sheet is scored initially",
+          "ok": true
+        },
+        {
+          "name": "the late absent sheet is flagged",
+          "ok": true
+        },
+        {
+          "name": "the flagged sheet has no score",
+          "ok": true
+        },
+        {
+          "name": "the corrected sheet is scored again",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "A corrupt sheet enters review without blocking the batch",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 2,
+      "checks": [
+        {
+          "name": "one checksum-corrupt sheet",
+          "ok": true
+        },
+        {
+          "name": "both problem sheets are in review",
+          "ok": true
+        },
+        {
+          "name": "the remaining sheets were ingested",
+          "ok": true
+        },
+        {
+          "name": "later sheets were not blocked",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Live corrupt sheet enters review while the rest of the batch stays usable",
+      "mode": "http",
+      "ok": true,
+      "durationMs": 881,
+      "checks": [
+        {
+          "name": "the batch completes despite corruption",
+          "ok": true
+        },
+        {
+          "name": "one sheet is corrupt",
+          "ok": true
+        },
+        {
+          "name": "all sheets are recorded",
+          "ok": true
+        },
+        {
+          "name": "the batch has every sheet",
+          "ok": true
+        },
+        {
+          "name": "the corrupt sheet is the only held sheet",
+          "ok": true
+        },
+        {
+          "name": "the other sheets were ingested",
+          "ok": true
+        },
+        {
+          "name": "later sheets were not blocked",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Old and new consumers handle v1 and v2 events together",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 1,
+      "checks": [
+        {
+          "name": "both consumers received the event",
+          "ok": true
+        },
+        {
+          "name": "no consumer failed",
+          "ok": true
+        },
+        {
+          "name": "the old consumer upcast the event",
+          "ok": true
+        },
+        {
+          "name": "the upcast supplied the new reason field",
+          "ok": true
+        },
+        {
+          "name": "unknown events pass through untouched",
+          "ok": true
+        },
+        {
+          "name": "a failing consumer is isolated",
+          "ok": true
+        },
+        {
+          "name": "the healthy consumer still receives the event",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "The merit list rebuilds from history and matches exactly",
+      "mode": "memory",
+      "ok": true,
+      "durationMs": 31,
+      "checks": [
+        {
+          "name": "rebuilt rows count",
+          "ok": true
+        },
+        {
+          "name": "rebuilt merit matches the published one",
+          "ok": true
+        },
+        {
+          "name": "rebuild is a pure function of history",
+          "ok": true
+        },
+        {
+          "name": "an empty merit list does not match",
+          "ok": true
+        },
+        {
+          "name": "rehydration matches after deletion",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}
